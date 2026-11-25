@@ -4,6 +4,7 @@
 // Everything here lives on the main thread (Engine events arrive via main.async).
 import AppKit
 import DPS150Kit
+import DPSBridgeKit
 import SwiftUI
 import UniformTypeIdentifiers
 import UserNotifications
@@ -181,6 +182,53 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
     var chargeStatus = L("Подключите банку к выходу (соблюдая полярность) и нажмите «Начать».")
 
     @ObservationIgnored let engine = Engine()
+
+    // bridge mode: the iPad app and other clients on the LAN (docs/BRIDGE_API.md)
+    @ObservationIgnored private(set) lazy var bridge = BridgeServer(engine: engine)
+    @ObservationIgnored private var bridgeActivity: NSObjectProtocol?
+    var bridgeOn = UserDefaults.standard.bool(forKey: "bridge") {
+        didSet {
+            UserDefaults.standard.set(bridgeOn, forKey: "bridge")
+            applyBridge()
+        }
+    }
+    var bridgeStatus = BridgeServer.Status()
+    /// Soft limits as edited in the settings; 0 — no limit.
+    var limitV = 0.0
+    var limitI = 0.0
+
+    /// What the pairing QR code holds; nil while the bridge is not listening.
+    var bridgeLink: String? {
+        guard bridgeStatus.running, let port = bridgeStatus.port else { return nil }
+        return BridgeAddress(host: ProcessInfo.processInfo.hostName, port: port, token: bridge.token,
+                             name: bridgeName).link
+    }
+
+    private var bridgeName: String { "DPS-150 (\(Host.current().localizedName ?? "Mac"))" }
+
+    private func applyBridge() {
+        if bridgeOn {
+            bridge.start(name: bridgeName)
+            // clients rely on the bridge: no system sleep, no App Nap while it is on
+            bridgeActivity = bridgeActivity ?? ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled], reason: "Режим моста")
+        } else {
+            bridge.stop()
+            if let bridgeActivity { ProcessInfo.processInfo.endActivity(bridgeActivity) }
+            bridgeActivity = nil
+        }
+    }
+
+    private func syncLimits() {
+        let l = engine.limits
+        limitV = l.vmax ?? 0
+        limitI = l.imax ?? 0
+    }
+
+    func applyLimits() {
+        engine.limits = Limits(vmax: limitV > 0 ? limitV : nil, imax: limitI > 0 ? limitI : nil)
+        status = L("Лимиты записаны")
+    }
     @ObservationIgnored private var devSetV: Double?
     @ObservationIgnored private var devSetI: Double?
     @ObservationIgnored private var devProt: [UInt8: Double] = [:]
@@ -193,6 +241,9 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
         engine.subscribe { [unowned self] in onEvent($0) }
         applyChemistry()
         refreshPorts()
+        syncLimits()
+        bridge.onStatus = { [unowned self] in bridgeStatus = $0 }
+        if bridgeOn { applyBridge() }
         if CommandLine.arguments.contains("--demo") {
             port = demoPort
             connect()
@@ -251,7 +302,10 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
             status = msg
             if wasCharging { notify(L("Связь с прибором потеряна во время заряда!")) }
             alert(L("%@\n\nСоединение закрыто.", msg))
+        case .limitsChanged:   // a bridge client changed them
+            syncLimits()
         case .chargeStatus(let s):
+            charging = true   // also when a bridge client started the charge
             chargeStatus = s
         case .chargeFinished(let msg, let ok):
             chargeFinished(msg, ok)

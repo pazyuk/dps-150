@@ -76,6 +76,7 @@ public final class Engine {
         case frame(DeviceState, UpdateKind, reg: UInt8)
         case silent                              // no data from the device for over 3 s
         case lost(String, wasCharging: Bool)     // link lost; `.closed` has already been sent
+        case limitsChanged
         case chargeStatus(String)
         case chargeFinished(String, ok: Bool)
     }
@@ -196,7 +197,12 @@ public final class Engine {
 
     public var limits: Limits {
         get { q.sync { storedLimits } }
-        set { q.sync { storedLimits = newValue } }
+        set {
+            q.sync {
+                storedLimits = newValue
+                emit(.limitsChanged)
+            }
+        }
     }
 
     private var storedLimits: Limits {
@@ -211,7 +217,11 @@ public final class Engine {
         }
     }
 
+    /// Also the trust boundary for values coming from the network: no NaN, nothing
+    /// negative, nothing beyond what a DPS-150 can do at all (30 V, 5.1 A).
     private func check(v: Double?, i: Double?) throws {
+        if let v, !(0...30).contains(v) { throw EngineError.limit }
+        if let i, !(0...5.1).contains(i) { throw EngineError.limit }
         let l = storedLimits
         if let v, let m = l.vmax, v > m + 1e-6 { throw EngineError.limit }
         if let i, let m = l.imax, i > m + 1e-6 { throw EngineError.limit }

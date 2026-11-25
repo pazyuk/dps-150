@@ -60,6 +60,8 @@ cat > "$OUT/Info.plist" <<EOF
   <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
   <key>NSHumanReadableCopyright</key><string>© 2026 Alexey Pazyuk. GPL-3.0-or-later.</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Bridge mode lets the DPS-150 iPad app on your network show and control the power supply.</string>
+  <key>NSBonjourServices</key><array><string>_dpsbridge._tcp</string></array>
   $UPDATE_KEY
 </dict></plist>
 EOF
@@ -76,6 +78,7 @@ if [ -n "$SANDBOX" ]; then
     echo '  <key>com.apple.security.app-sandbox</key><true/>'
     echo '  <key>com.apple.security.device.serial</key><true/>'                    # /dev/cu.usbmodem…
     echo '  <key>com.apple.security.files.user-selected.read-write</key><true/>'   # CSV via the save dialog
+    echo '  <key>com.apple.security.network.server</key><true/>'                   # bridge mode
     if [ -n "$TEAM_ID" ]; then
       echo "  <key>com.apple.application-identifier</key><string>$TEAM_ID.$BUNDLE_ID</string>"
       echo "  <key>com.apple.developer.team-identifier</key><string>$TEAM_ID</string>"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 import Charts
+import CoreImage.CIFilterBuiltins
 import DPS150Kit
 import SwiftUI
 import UserNotifications
@@ -45,7 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         done([.banner, .sound])
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    /// In bridge mode the app keeps serving clients from the menu bar.
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { !AppModel.shared.bridgeOn }
 
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         let m = AppModel.shared
@@ -77,9 +79,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Settings {
             SettingsView(m: .shared)
                 .preferredColorScheme(.dark)
-                .frame(width: 700, height: 420)
+                .frame(width: 700, height: 460)
+        }
+        MenuBarExtra(appName, systemImage: "bolt.horizontal.circle", isInserted: .constant(AppModel.shared.bridgeOn)) {
+            BridgeMenu(m: .shared)
         }
     }
+}
+
+/// Menu bar item, present while bridge mode is on: the window may be closed.
+struct BridgeMenu: View {
+    @Bindable var m: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Text(m.bridgeStatusText)
+        Divider()
+        Button("Открыть окно") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Button("Выключить мост") { m.bridgeOn = false }
+        Button("Завершить") { NSApp.terminate(nil) }
+    }
+}
+
+extension AppModel {
+    var bridgeStatusText: String {
+        let s = bridgeStatus
+        if let e = s.error { return L("Мост не запущен: %@", e) }
+        guard s.running, let port = s.port else { return L("Мост выключен") }
+        return L("Мост работает: %@:%d · клиентов: %d", ProcessInfo.processInfo.hostName, Int(port), s.clients)
+    }
+}
+
+private func qrImage(_ text: String) -> NSImage? {
+    let f = CIFilter.qrCodeGenerator()
+    f.message = Data(text.utf8)
+    guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
+    let rep = NSCIImageRep(ciImage: out)
+    let img = NSImage(size: rep.size)
+    img.addRepresentation(rep)
+    return img
 }
 
 // ---- small widgets -------------------------------------------------------
@@ -511,6 +552,7 @@ struct SettingsView: View {
         TabView {
             protectTab.tabItem { Text("Защиты") }
             deviceTab.tabItem { Text("Прибор") }
+            bridgeTab.tabItem { Text("Мост") }
         }
         .padding(12)
     }
@@ -521,6 +563,39 @@ struct SettingsView: View {
             Text("Справа — текущее значение в приборе. Значения подгружаются при подключении.")
                 .foregroundStyle(cDim)
             Spacer()
+        }
+        .padding(10)
+    }
+
+    // ---- bridge --------------------------------------------------------------
+
+    private var bridgeTab: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle("Режим моста: управление с iPad по Wi-Fi", isOn: $m.bridgeOn)
+                Text(m.bridgeStatusText).foregroundStyle(m.bridgeStatus.error == nil ? cDim : cBad)
+                Text("Пока мост включён, Mac не засыпает, а приложение остаётся в строке меню и после закрытия окна. Управлять может только клиент, сопряжённый по QR-коду; остальные в локальной сети могут только смотреть.")
+                    .font(.callout).foregroundStyle(cDim)
+                GroupBox("Мягкие лимиты (0 — без лимита)") {
+                    HStack {
+                        NumField(value: $m.limitV, range: 0...30, decimals: 2, step: 0.5, unit: "В")
+                        NumField(value: $m.limitI, range: 0...5.1, decimals: 3, step: 0.1, unit: "А")
+                        Button("Записать") { m.applyLimits() }
+                    }
+                    .padding(6)
+                }
+                Text("Выше лимитов не пропустит ни одна команда — ни из этого окна, ни с iPad, ни заряд.")
+                    .font(.callout).foregroundStyle(cDim)
+                Spacer()
+            }
+            if let link = m.bridgeLink, let qr = qrImage(link) {
+                VStack {
+                    Image(nsImage: qr).interpolation(.none).resizable().frame(width: 190, height: 190)
+                    Text("Отсканируйте в приложении на iPad").font(.callout)
+                    Text(link).font(.caption2).foregroundStyle(cDim).textSelection(.enabled)
+                        .lineLimit(3).frame(width: 190)
+                }
+            }
         }
         .padding(10)
     }
