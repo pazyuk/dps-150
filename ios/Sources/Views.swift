@@ -2,7 +2,7 @@
 // Screens: the console (big readouts, output, setpoints, presets) and the plot.
 // Regular size (iPad): sized for a tablet on a stand — read from 1.5–2 m, hit targets of
 // 60 pt and more. Compact size (iPhone, iPad in Split View): the same screens, smaller,
-// and the controls scroll under the readouts.
+// nothing scrolls — the presets move behind a button.
 import Charts
 import DPSBridgeKit
 import SwiftUI
@@ -140,7 +140,7 @@ struct SettingsView: View {
 
 struct ConsoleView: View {
     let app: AppState
-    @State private var savePreset: Int?
+    @State private var presetsSheet = false
     @Environment(\.horizontalSizeClass) private var hsc
     @Environment(\.verticalSizeClass) private var vsc
 
@@ -154,14 +154,20 @@ struct ConsoleView: View {
     var body: some View {
         GeometryReader { g in
             if compact {
-                // phone: the readouts stay put, the controls scroll
-                let wide = g.size.width > g.size.height
-                let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
-                layout {
-                    meter.frame(width: wide ? g.size.width * 0.42 : nil).fixedSize(horizontal: false, vertical: !wide)
-                    ScrollView { controls(presetColumns: 3) }
+                // phone: no scrolling — the presets are behind a button, the readouts take what is left
+                if g.size.width > g.size.height {
+                    HStack(alignment: .top, spacing: 10) {
+                        meter.frame(width: g.size.width * 0.4)
+                        controls(presetColumns: 0, inline: true)
+                    }
+                    .padding(10)
+                } else {
+                    VStack(spacing: 10) {
+                        meter
+                        controls(presetColumns: 0).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                    }
+                    .padding(10)
                 }
-                .padding(10)
             } else if g.size.width > g.size.height {
                 HStack(alignment: .top, spacing: 16) {
                     meter.frame(width: g.size.width * 0.46)
@@ -238,9 +244,10 @@ struct ConsoleView: View {
         }
     }
 
-    private func controls(presetColumns: Int) -> some View {
-        VStack(spacing: 12) {
-            OutputButton(app: app, compact: compact)
+    /// presetColumns 0 — a button that opens the presets; inline — one-row setpoints (a phone on its side).
+    private func controls(presetColumns: Int, inline: Bool = false) -> some View {
+        VStack(spacing: compact ? 8 : 12) {
+            OutputButton(app: app, compact: compact, short: inline)
             if c.program.state == "running" {
                 VStack(spacing: 10) {
                     Text(c.program.msg).font(.title3).frame(maxWidth: .infinity, alignment: .leading)
@@ -251,42 +258,92 @@ struct ConsoleView: View {
                 }
                 .padding(14).background(cPanel, in: RoundedRectangle(cornerRadius: 18))
             } else {
-                Setpoint(app: app, compact: compact, title: L("Напряжение"), unit: L("В"), value: s.vset, hi: vMax,
-                         dec: 2, steps: [0.01, 0.1, 1], color: cV) { await $0.set(v: $1) }
-                Setpoint(app: app, compact: compact, title: L("Ток"), unit: L("А"), value: s.iset, hi: iMax,
-                         dec: 3, steps: [0.001, 0.01, 0.1], color: cI) { await $0.set(i: $1) }
-                presets(columns: presetColumns)
+                Setpoint(app: app, compact: compact, inline: inline, title: L("Напряжение"), unit: L("В"),
+                         value: s.vset, hi: vMax, dec: 2, steps: [0.01, 0.1, 1], color: cV) { await $0.set(v: $1) }
+                Setpoint(app: app, compact: compact, inline: inline, title: L("Ток"), unit: L("А"),
+                         value: s.iset, hi: iMax, dec: 3, steps: [0.001, 0.01, 0.1], color: cI) { await $0.set(i: $1) }
+                if presetColumns > 0 {
+                    PresetGrid(app: app, columns: presetColumns, cell: 64)
+                } else {
+                    Button { presetsSheet = true } label: {
+                        Label("Пресеты", systemImage: "square.grid.3x2.fill").font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: inline ? 40 : 48)
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 14)).tint(cDim)
+                    .sheet(isPresented: $presetsSheet) {
+                        VStack(spacing: 14) {
+                            Text("Пресеты").font(.title2.bold())
+                            PresetGrid(app: app, columns: 2, cell: 76) { presetsSheet = false }
+                            Text("Нажмите — применить, удерживайте — изменить").font(.callout).foregroundStyle(cDim)
+                        }
+                        .padding(20)
+                        .presentationDetents([.medium, .large])
+                    }
+                }
             }
         }
         .disabled(!live)
         .opacity(live ? 1 : 0.5)
     }
+}
 
-    private func presets(columns: Int) -> some View {
+/// M1…M6. Tap — apply (then `applied`, e.g. to close the sheet); hold — the edit menu:
+/// save the current setpoints into the preset or type its voltage / current.
+struct PresetGrid: View {
+    let app: AppState
+    let columns: Int
+    let cell: CGFloat
+    var applied: () -> Void = {}
+
+    private struct Edit: Identifiable {
+        let n: Int
+        let current: Bool   // which value the keypad edits
+        var id: Int { n * 2 + (current ? 1 : 0) }
+    }
+
+    @State private var menu: Int?
+    @State private var edit: Edit?
+
+    private var s: BridgeState { app.client.state }
+    private func preset(_ n: Int) -> [Double]? { s.presets.count >= n ? s.presets[n - 1] : nil }
+
+    var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
             ForEach(1...6, id: \.self) { n in
-                let p = s.presets.count >= n ? s.presets[n - 1] : nil
                 VStack(spacing: 2) {
                     Text("M\(n)").font(.title3.bold())
-                    Text(p.map { String(format: "%.2fV %.2fA", $0[0], $0[1]) } ?? "—")
+                    Text(preset(n).map { String(format: "%.2fV %.2fA", $0[0], $0[1]) } ?? "—")
                         .font(.system(size: 15, design: .monospaced)).foregroundStyle(cDim)
                         .lineLimit(1).minimumScaleFactor(0.6)
                 }
-                .frame(maxWidth: .infinity, minHeight: compact ? 52 : 64)
+                .frame(maxWidth: .infinity, minHeight: cell)
                 .background(cOff, in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(RoundedRectangle(cornerRadius: 14))
-                .onTapGesture { app.run { await $0.applyPreset(n) } }
-                .onLongPressGesture(minimumDuration: 0.8) { savePreset = n }
+                .onTapGesture {
+                    app.run { await $0.applyPreset(n) }
+                    applied()
+                }
+                .onLongPressGesture(minimumDuration: 0.5) { menu = n }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
-                .accessibilityHint(L("Нажмите — применить, удерживайте — записать текущие уставки"))
+                .accessibilityHint(L("Нажмите — применить, удерживайте — изменить"))
+                .accessibilityAction(named: Text("Изменить")) { menu = n }
             }
         }
-        .confirmationDialog(L("Записать %@ В / %@ А в M%d?", fmt(s.vset, 2), fmt(s.iset, 3), savePreset ?? 0),
-                            isPresented: Binding(get: { savePreset != nil }, set: { if !$0 { savePreset = nil } }),
-                            titleVisibility: .visible) {
-            Button("Записать") {
-                if let n = savePreset, let v = s.vset, let i = s.iset { app.run { await $0.savePreset(n, v: v, i: i) } }
+        .confirmationDialog(menu.map { n in "M\(n): " + L("%@ В / %@ А", fmt(preset(n)?[0], 2), fmt(preset(n)?[1], 3)) } ?? "",
+                            isPresented: Binding(get: { menu != nil }, set: { if !$0 { menu = nil } }),
+                            titleVisibility: .visible, presenting: menu) { n in
+            Button(L("Записать текущие уставки: %@ В / %@ А", fmt(s.vset, 2), fmt(s.iset, 3))) {
+                if let v = s.vset, let i = s.iset { app.run { await $0.savePreset(n, v: v, i: i) } }
+            }
+            Button("Изменить напряжение…") { edit = Edit(n: n, current: false) }
+            Button("Изменить ток…") { edit = Edit(n: n, current: true) }
+        }
+        .sheet(item: $edit) { e in
+            Keypad(title: "M\(e.n) · " + (e.current ? L("Ток") : L("Напряжение")), unit: e.current ? L("А") : L("В"),
+                   hi: e.current ? 5.1 : 30) { x in
+                guard let p = preset(e.n) else { return }
+                app.run { await $0.savePreset(e.n, v: e.current ? p[0] : x, i: e.current ? x : p[1]) }
             }
         }
     }
@@ -296,6 +353,7 @@ struct ConsoleView: View {
 struct OutputButton: View {
     let app: AppState
     var compact = false
+    var short = false   // a phone on its side
     @State private var pressing = false
     @State private var confirm = false
 
@@ -314,7 +372,7 @@ struct OutputButton: View {
             Text(on ? "нажмите, чтобы выключить" : "удерживайте, чтобы включить").font(compact ? .subheadline : .title3)
         }
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, minHeight: compact ? 80 : 116)
+        .frame(maxWidth: .infinity, minHeight: short ? 60 : compact ? 80 : 116)
         .background(alignment: .leading) {
             GeometryReader { g in
                 Rectangle().fill(.white.opacity(0.3))
@@ -342,6 +400,7 @@ struct OutputButton: View {
 struct Setpoint: View {
     let app: AppState
     var compact = false
+    var inline = false   // one row: the value, then the ± buttons
     let title: String
     let unit: String
     let value: Double?
@@ -372,34 +431,54 @@ struct Setpoint: View {
 
     private func label(_ d: Double) -> String { (d > 0 ? "+" : "−") + String(format: "%g", abs(d)) }
 
-    var body: some View {
-        VStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).font(compact ? .body : .title3).foregroundStyle(cDim)
-                Spacer()
-                Button { keypad = true } label: {
-                    Text(fmt(pending ?? value, dec) + " " + unit)
-                        .font(.system(size: compact ? 32 : 44, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(color).frame(minHeight: compact ? 44 : 60)
+    private var number: some View {
+        Button { keypad = true } label: {
+            Text(fmt(pending ?? value, dec) + " " + unit)
+                .font(.system(size: inline ? 24 : compact ? 32 : 44, weight: .semibold, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .foregroundStyle(color).frame(minHeight: compact ? 44 : 60)
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(fmt(pending ?? value, dec) + " " + unit)
+    }
+
+    private var bumps: some View {
+        HStack(spacing: compact ? 4 : 8) {
+            ForEach(steps.reversed().map { -$0 } + steps, id: \.self) { d in
+                // own background instead of .bordered: its padding does not leave room for "+0.001" on a phone
+                Button { if let base = pending ?? value { commit(base + d) } } label: {
+                    Text(label(d)).font((compact ? Font.callout : .title2).weight(.semibold).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .padding(.horizontal, 2)
+                        .frame(maxWidth: .infinity, minHeight: inline ? 44 : compact ? 48 : 60)
+                        .background(color.opacity(0.22), in: RoundedRectangle(cornerRadius: 12))
+                        .contentShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .accessibilityLabel(title)
-                .accessibilityValue(fmt(pending ?? value, dec) + " " + unit)
+                .buttonStyle(.plain).foregroundStyle(color)
+                .accessibilityLabel(title + " " + label(d))
             }
-            HStack(spacing: compact ? 4 : 8) {
-                ForEach(steps.reversed().map { -$0 } + steps, id: \.self) { d in
-                    Button { if let base = pending ?? value { commit(base + d) } } label: {
-                        Text(label(d)).font((compact ? Font.callout : .title2).weight(.semibold).monospacedDigit())
-                            .lineLimit(1).minimumScaleFactor(0.6)
-                            .frame(maxWidth: .infinity, minHeight: compact ? 48 : 60)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if inline {
+                HStack(spacing: 8) {
+                    number.frame(width: 108, alignment: .trailing)
+                    bumps
+                }
+            } else {
+                VStack(spacing: 8) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(title).font(compact ? .body : .title3).foregroundStyle(cDim)
+                        Spacer()
+                        number
                     }
-                    .buttonStyle(.bordered).tint(color)
-                    .buttonBorderShape(.roundedRectangle(radius: 12))
-                    .controlSize(compact ? .small : .regular)
-                    .accessibilityLabel(title + " " + label(d))
+                    bumps
                 }
             }
         }
-        .padding(compact ? 10 : 14)
+        .padding(inline ? 6 : compact ? 10 : 14)
         .background(cPanel, in: RoundedRectangle(cornerRadius: 18))
         .sheet(isPresented: $keypad) {
             Keypad(title: title, unit: unit, hi: hi) { commit($0) }

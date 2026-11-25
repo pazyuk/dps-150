@@ -38,9 +38,6 @@
 "В" = "V";
 "А" = "A";
 "Вт" = "W";
-"Нажмите — применить, удерживайте — записать текущие уставки" = "Tap to apply, hold to save the current setpoints";
-"Записать %@ В / %@ А в M%d?" = "Save %@ V / %@ A to M%d?";
-"Записать" = "Save";
 "ВЫХОД ВКЛ" = "OUTPUT ON";
 "ВЫХОД ВЫКЛ" = "OUTPUT OFF";
 "нажмите, чтобы выключить" = "tap to switch off";
@@ -63,3 +60,10 @@
 "Нет данных" = "No Data";
 "Заряд завершён" = "Charging complete";
 "Заряд остановлен" = "Charging stopped";
+"Пресеты" = "Presets";
+"Нажмите — применить, удерживайте — изменить" = "Tap to apply, hold to edit";
+"Изменить" = "Edit";
+"%@ В / %@ А" = "%@ V / %@ A";
+"Записать текущие уставки: %@ В / %@ А" = "Save the current setpoints: %@ V / %@ A";
+"Изменить напряжение…" = "Change Voltage…";
+"Изменить ток…" = "Change Current…";
