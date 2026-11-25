@@ -173,3 +173,7 @@
 "Приложение" = "Application";
 "Версия" = "Version";
 "⚠ Экспериментально: эта химия проверена только на эмуляторе, не на реальном аккумуляторе. Не отходите от аккумулятора во время заряда." = "⚠ Experimental: this chemistry has been tested only against the emulator, never on a real battery. Stay next to the battery while it charges.";
+"Аварийный стоп" = "Emergency stop";
+"Прибор не подключён" = "Device not connected";
+"Значение выше мягкого лимита" = "Value is above the soft limit";
+"Идёт заряд — ручное управление заблокировано" = "Charging in progress — manual control is locked";

@@ -527,10 +527,10 @@ struct SettingsView: View {
 
     // ---- device --------------------------------------------------------------
 
-    private func byteStepper(_ title: String, _ kp: KeyPath<DeviceState, Int?>, _ reg: UInt8,
-                             _ range: ClosedRange<Int>) -> some View {
+    private func byteStepper(_ title: String, _ kp: KeyPath<DeviceState, Int?>, _ range: ClosedRange<Int>,
+                             _ set: @escaping (Int) -> Void) -> some View {
         Stepper(L(title) + ": " + (s[keyPath: kp].map(String.init) ?? "—"),
-                value: Binding(get: { s[keyPath: kp] ?? range.lowerBound }, set: { m.setByte(reg, $0) }),
+                value: Binding(get: { s[keyPath: kp] ?? range.lowerBound }, set: set),
                 in: range)
     }
 
@@ -544,8 +544,8 @@ struct SettingsView: View {
                     : L("до %@ В / %@ А (зависит от входа)", fmt(s.maxVoltage, 2), fmt(s.maxCurrent ?? 5.1, 2)))
             }
             Section("Экран и звук") {
-                byteStepper("Яркость", \.brightness, Reg.brightness, 1...10)
-                byteStepper("Громкость", \.volume, Reg.volume, 0...10)
+                byteStepper("Яркость", \.brightness, 1...10, m.setBrightness)
+                byteStepper("Громкость", \.volume, 0...10, m.setVolume)
             }
             .disabled(!m.connected)
             Section("Приложение") {

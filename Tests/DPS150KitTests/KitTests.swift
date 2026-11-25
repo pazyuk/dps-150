@@ -120,4 +120,115 @@ final class KitTests: XCTestCase {
         XCTAssertTrue(r.msg.contains("защита OVP"), r.msg)
         XCTAssertFalse(r.outputOn)
     }
+
+    // ---- Engine ----------------------------------------------------------------
+
+    /// An engine on the emulator with its own UserDefaults (limits and protBackup are stored there).
+    private func makeEngine(speedup: Double = 60) -> (Engine, FakeDPS150, UserDefaults) {
+        let suite = "dps150.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let fake = FakeDPS150(speedup: speedup)
+        let e = Engine(defaults: defaults)
+        e.connect(emulator: fake)
+        return (e, fake, defaults)
+    }
+
+    private func waitUntil(_ timeout: Double, _ what: String, _ cond: () -> Bool) {
+        let end = monotonic() + timeout
+        while !cond() && monotonic() < end { Thread.sleep(forTimeInterval: 0.01) }
+        XCTAssertTrue(cond(), what)
+    }
+
+    func testEngineCommandsLimitsEstop() throws {
+        let (e, fake, _) = makeEngine()
+        XCTAssertThrowsError(try Engine().set(v: 1)) { XCTAssertEqual($0 as? EngineError, .notConnected) }
+        waitUntil(2, "dump") { e.snapshot.presets.count == 6 }
+
+        e.limits = Limits(vmax: 5, imax: 1)
+        XCTAssertThrowsError(try e.set(v: 6)) { XCTAssertEqual($0 as? EngineError, .limit) }
+        XCTAssertThrowsError(try e.set(i: 1.5)) { XCTAssertEqual($0 as? EngineError, .limit) }
+        XCTAssertThrowsError(try e.startCharge(ChargeParams(v: 8.4, i: 0.4, cutoff: 0.08, maxMin: 10), guards: false)) {
+            XCTAssertEqual($0 as? EngineError, .limit)
+        }
+        try e.set(v: 4.2, i: 0.3)
+        try e.setOutput(true)
+        waitUntil(2, "output on") { fake.outputOn && e.snapshot.setVoltage == Double(Float(4.2)) }
+
+        // a setpoint above a limit set later must not be switched on
+        try e.setOutput(false)
+        e.limits = Limits(vmax: 4)
+        waitUntil(2, "output off") { !e.snapshot.outputOn }
+        XCTAssertThrowsError(try e.setOutput(true)) { XCTAssertEqual($0 as? EngineError, .limit) }
+        e.limits = Limits()
+        try e.setOutput(true)
+        waitUntil(2, "output on again") { fake.outputOn }
+
+        // estop: a pile of queued commands (each waits 50 ms) must not delay it
+        for k in 0..<20 { try e.set(v: 4.0 + Double(k) / 100) }
+        let t = monotonic()
+        e.estop()
+        waitUntil(0.2, "estop within 200 ms") { !fake.outputOn }
+        XCTAssertLessThan(monotonic() - t, 0.2)
+        e.estop()   // idempotent
+        e.disconnect()
+        XCTAssertFalse(e.isConnected)
+    }
+
+    func testEngineChargeBusyAndEstop() throws {
+        let (e, fake, defaults) = makeEngine(speedup: 1500)
+        var finished: [(String, Bool)] = []
+        let lock = NSLock()
+        e.subscribe(on: .global()) { if case .chargeFinished(let m, let ok) = $0 { lock.withLock { finished.append((m, ok)) } } }
+        waitUntil(2, "dump") { e.snapshot.ovp != nil }
+
+        let p = ChargeParams(v: 4.2, i: 0.4, cutoff: 0.08, maxMin: 240)
+        XCTAssertEqual(e.chargeGuards(v: 4.2, i: 0.4).map(\.reg), [Reg.ovp, Reg.ocp])
+        try e.startCharge(p, guards: true)
+        XCTAssertTrue(e.isCharging)
+        XCTAssertThrowsError(try e.set(v: 5)) { XCTAssertEqual($0 as? EngineError, .busy) }
+        XCTAssertThrowsError(try e.setOutput(true)) { XCTAssertEqual($0 as? EngineError, .busy) }
+        XCTAssertThrowsError(try e.setMetering(false)) { XCTAssertEqual($0 as? EngineError, .busy) }
+        XCTAssertThrowsError(try e.startCharge(p, guards: false)) { XCTAssertEqual($0 as? EngineError, .busy) }
+
+        // estop right away: the queued "output on" of the charge start must be dropped
+        e.estop()
+        XCTAssertFalse(e.isCharging)
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertFalse(fake.outputOn, "после estop выход не должен включиться")
+        XCTAssertEqual(lock.withLock { finished.map(\.1) }, [false])
+
+        // the pre-charge protections are remembered once and handed out once
+        XCTAssertNotNil(defaults.dictionary(forKey: "protBackup")?[String(Reg.ovp)])
+        XCTAssertEqual(e.takeProtBackup()[Reg.ovp], 31)
+        XCTAssertFalse(e.hasProtBackup)
+
+        // and a full charge through the engine still ends on the taper
+        try e.startCharge(p, guards: false)
+        waitUntil(60, "charge finished") { lock.withLock { finished.count == 2 } }
+        XCTAssertTrue(lock.withLock { finished[1].1 }, lock.withLock { finished[1].0 })
+        XCTAssertFalse(fake.outputOn)
+        e.disconnect()
+    }
+
+    func testEngineLinkLossAbortsCharge() throws {
+        let (e, fake, _) = makeEngine(speedup: 1)
+        let lost = expectation(description: "lost")
+        var events: [String] = []
+        e.subscribe {
+            switch $0 {
+            case .chargeFinished(_, let ok): events.append("finished \(ok)")
+            case .closed: events.append("closed")
+            case .lost(_, let wasCharging): events.append("lost \(wasCharging)"); lost.fulfill()
+            default: break
+            }
+        }
+        waitUntil(2, "dump") { e.snapshot.ovp != nil }
+        try e.startCharge(ChargeParams(v: 4.2, i: 0.4, cutoff: 0.08, maxMin: 240), guards: false)
+        fake.freeze()
+        wait(for: [lost], timeout: 12)
+        XCTAssertEqual(events, ["finished false", "closed", "lost true"])
+        XCTAssertFalse(e.isConnected)
+        XCTAssertFalse(e.isCharging)
+    }
 }

@@ -38,7 +38,7 @@ public final class Device {
     private let onError: (String) -> Void
     private let txq = DispatchQueue(label: "dps150.tx")
     private let reader = DispatchGroup()
-    private let st = OSAllocatedUnfairLock(initialState: (stopped: false, lastRx: monotonic()))
+    private let st = OSAllocatedUnfairLock(initialState: (stopped: false, lastRx: monotonic(), txGen: 0))
 
     /// Time of the last received byte (monotonic); before the first one — the open time.
     public var lastRx: Double { st.withLock { $0.lastRx } }
@@ -127,14 +127,25 @@ public final class Device {
     // ---- commands ------------------------------------------------------------
 
     public func send(_ frame: [UInt8]) {
+        let g = st.withLock { $0.txGen }
         txq.async { [self] in
-            guard !stopped else { return }
+            guard st.withLock({ !$0.stopped && $0.txGen == g }) else { return }   // dropped by estop()
             if write(fd, frame, frame.count) != frame.count {
                 fail(L("Ошибка записи: %@", errnoText()))
                 return
             }
             Thread.sleep(forTimeInterval: Self.writeGap)
         }
+    }
+
+    /// Emergency stop: drops everything still queued (an "output on" must not run after
+    /// this) and switches the output off right now, bypassing the queue. Then once more
+    /// through the queue, in case the device missed a frame that came inside the 50 ms gap.
+    public func estop() {
+        st.withLock { $0.txGen += 1 }
+        let f = frameSet(Reg.outputEnable, byte: 0)
+        if !stopped { _ = write(fd, f, f.count) }
+        setOutput(false)
     }
 
     public func refresh() { send(frameGet(Reg.all)) }

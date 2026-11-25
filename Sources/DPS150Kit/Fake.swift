@@ -61,6 +61,12 @@ public final class FakeDPS150 {
         rx.resume()
     }
 
+    /// The device goes silent (a hung firmware, a dead cable): for link-loss tests.
+    public func freeze() {
+        timer.cancel()
+        rx.cancel()
+    }
+
     public func close() {
         guard !closed else { return }
         closed = true

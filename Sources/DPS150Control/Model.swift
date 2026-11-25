@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// App state: device connection, plot, CSV, charging.
-// Everything lives on the main thread; frames from Device are forwarded via main.async.
+// App state: input fields, plot, CSV, dialogs. The device, the charge and the link
+// watchdog live in DPS150Kit.Engine; this is one of its subscribers.
+// Everything here lives on the main thread (Engine events arrive via main.async).
 import AppKit
 import DPS150Kit
 import SwiftUI
@@ -8,7 +9,6 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 let appName = "DPS-150 Control"
-let demoPort = "__demo__"
 
 /// Battery chemistry on the charger screen: profiles, currents, thresholds and warnings depend on it.
 struct Chemistry {
@@ -139,22 +139,17 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
             if tab == 0 { DispatchQueue.main.async { self.offerProtRestore() } }
         }
     }
-    /// The protections as they were before charging wrote its own (key — register number).
-    /// Kept in UserDefaults so that the reminder survives an app restart.
-    private var protBackup = UserDefaults.standard.dictionary(forKey: "protBackup") as? [String: Double] ?? [:] {
-        didSet { UserDefaults.standard.set(protBackup, forKey: "protBackup") }
-    }
-
     /// In power supply mode the charging OVP/OCP get in the way — remind and offer to restore the previous ones.
     private func offerProtRestore() {
-        guard tab == 0, !charging, let dev, !protBackup.isEmpty else { return }
-        let protBackup = self.protBackup
-        self.protBackup = [:]   // ask once; cleared before the dialog — new dumps keep arriving while it is open
+        guard tab == 0, !charging, connected else { return }
+        // ask once; taken (cleared) before the dialog — new dumps keep arriving while it is open
+        let backup = engine.takeProtBackup()
+        guard !backup.isEmpty else { return }
         let text = [(Reg.ovp, state.ovp, "OVP = %.2f В (сейчас %.2f)"), (Reg.ocp, state.ocp, "OCP = %.2f А (сейчас %.2f)")]
-            .compactMap { reg, now, f in protBackup[String(reg)].map { L(f, $0, now ?? 0) } }
+            .compactMap { reg, now, f in backup[reg].map { L(f, $0, now ?? 0) } }
             .joined(separator: ", ")
         if confirm(L("После заряда на приборе остались зарядные защиты. Вернуть прежние: %@?", text)) {
-            for (reg, v) in protBackup { if let r = UInt8(reg) { dev.set(r, v) } }
+            for (reg, v) in backup { try? engine.setProtection(reg, v) }
         }
     }
 
@@ -185,25 +180,19 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
     var charging = false
     var chargeStatus = L("Подключите банку к выходу (соблюдая полярность) и нажмите «Начать».")
 
-    @ObservationIgnored private var dev: Device?
-    @ObservationIgnored private var fake: FakeDPS150?
-    @ObservationIgnored private var gen = 0          // filters out frames from a previous connection
+    @ObservationIgnored let engine = Engine()
     @ObservationIgnored private var devSetV: Double?
     @ObservationIgnored private var devSetI: Double?
     @ObservationIgnored private var devProt: [UInt8: Double] = [:]
     @ObservationIgnored private var samples: [Sample] = []
     @ObservationIgnored private var t0 = monotonic()
     @ObservationIgnored private var csv: FileHandle?
-    @ObservationIgnored private let charger = ChargeController()
-    @ObservationIgnored private var activity: NSObjectProtocol?
     @ObservationIgnored private var pendingApply: DispatchWorkItem?
 
     private init() {
-        charger.onStatus = { [unowned self] in chargeStatus = $0 }
-        charger.onFinished = { [unowned self] in chargeFinished($0, $1) }
+        engine.subscribe { [unowned self] in onEvent($0) }
         applyChemistry()
         refreshPorts()
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [unowned self] _ in poll() }
         if CommandLine.arguments.contains("--demo") {
             port = demoPort
             connect()
@@ -219,81 +208,59 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
         port = candidates.first { $0 == demoPort || ports.contains($0) } ?? demoPort
     }
 
-    func toggleConnection() { dev == nil ? connect() : disconnect() }
+    func toggleConnection() { connected ? disconnect() : connect() }
 
     func connect() {
-        gen += 1
-        let g = gen
-        let onFrame: (Frame) -> Void = { [weak self] f in
-            DispatchQueue.main.async { if self?.gen == g { self?.onFrame(f) } }
-        }
-        let onError: (String) -> Void = { [weak self] msg in
-            DispatchQueue.main.async { if self?.gen == g { self?.onError(msg) } }
-        }
         do {
-            if port == demoPort {
-                let f = FakeDPS150()
-                fake = f
-                dev = Device(fd: f.clientFD, onFrame: onFrame, onError: onError)
-            } else {
-                dev = try Device(port: port, onFrame: onFrame, onError: onError)
-            }
+            try engine.connect(port: port)
         } catch {
             alert(L("Не удалось открыть %@:\n%@", port, error.localizedDescription))
-            return
         }
-        UserDefaults.standard.set(port, forKey: "port")
-        state = DeviceState()
-        devSetV = nil
-        devSetI = nil
-        protEdit = [:]
-        devProt = [:]
-        connected = true
-        connLabel = L("Подключение…")
-        connColor = cDim
-        status = port == demoPort ? L("Эмулятор (демо, без прибора)") : L("Открыт %@", port)
     }
 
-    func disconnect() {
-        if charger.active { charger.stop(L("Отключение от прибора — заряд остановлен"), ok: false) }
-        gen += 1
-        dev?.close()   // flushes the queue (including "output off") and closes the session
-        dev = nil
-        fake?.close()
-        fake = nil
-        connected = false
-        state = DeviceState()
-        outOnSince = nil
-        connLabel = L("Не подключено")
-        connColor = cDim
-    }
+    /// Synchronous: returns after "output off" has been flushed and the port closed.
+    func disconnect() { engine.disconnect() }
 
-    private func poll() {
-        guard let dev else { return }
-        dev.refresh()   // catch changes made with the knob on the device
-        let silent = monotonic() - dev.lastRx
-        if silent > 3 {
+    // ---- events from the engine ----------------------------------------------
+
+    private func onEvent(_ e: Engine.Event) {
+        switch e {
+        case .opened(let demo):
+            UserDefaults.standard.set(port, forKey: "port")
+            state = DeviceState()
+            devSetV = nil
+            devSetI = nil
+            protEdit = [:]
+            devProt = [:]
+            connected = true
+            connLabel = L("Подключение…")
+            connColor = cDim
+            status = demo ? L("Эмулятор (демо, без прибора)") : L("Открыт %@", port)
+        case .closed:
+            connected = false
+            state = DeviceState()
+            outOnSince = nil
+            connLabel = L("Не подключено")
+            connColor = cDim
+        case .frame(let s, let kind, let reg):
+            onFrame(s, kind, reg)
+        case .silent:
             connLabel = L("Нет данных от прибора…")
             connColor = cBad
+        case .lost(let msg, let wasCharging):
+            status = msg
+            if wasCharging { notify(L("Связь с прибором потеряна во время заряда!")) }
+            alert(L("%@\n\nСоединение закрыто.", msg))
+        case .chargeStatus(let s):
+            chargeStatus = s
+        case .chargeFinished(let msg, let ok):
+            chargeFinished(msg, ok)
         }
-        // The device sends telemetry every 0.5 s. If it is silent, the auto-stop is blind.
-        if charger.active && silent > 5 { onError(L("Прибор не отвечает больше 5 с")) }
     }
 
-    private func onError(_ msg: String) {
-        status = msg
-        let wasCharging = charger.active
-        disconnect()
-        if wasCharging { notify(L("Связь с прибором потеряна во время заряда!")) }
-        alert(L("%@\n\nСоединение закрыто.", msg))
-    }
-
-    // ---- updates from the device ---------------------------------------------
-
-    private func onFrame(_ f: Frame) {
-        guard let kind = apply(f, to: &state) else { return }
-        let s = state
-        if kind == .measurement || kind == .dump || f.reg == Reg.modelName || f.reg == Reg.firmwareVersion {
+    private func onFrame(_ s: DeviceState, _ kind: UpdateKind, _ reg: UInt8) {
+        state = s
+        if kind == .measurement || kind == .dump || reg == Reg.modelName || reg == Reg.firmwareVersion {
             connLabel = "● \(s.model ?? "DPS-150") \(s.fwVersion ?? "")"
             connColor = cOK
         }
@@ -305,10 +272,10 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
         } else if outOnSince == nil {
             outOnSince = monotonic()
         }
-        if kind == .dump || f.reg == Reg.voltageSet || f.reg == Reg.currentSet { syncSetpoints() }
+        if kind == .dump || reg == Reg.voltageSet || reg == Reg.currentSet { syncSetpoints() }
         if kind == .dump {
             // the app was restarted in power supply mode — the reminder about charging protections
-            if !protBackup.isEmpty { DispatchQueue.main.async { self.offerProtRestore() } }
+            if engine.hasProtBackup { DispatchQueue.main.async { self.offerProtRestore() } }
             // As with setpoints: the field is updated only when the value changed in the device.
             for (reg, v) in [Reg.ovp: s.ovp, Reg.ocp: s.ocp, Reg.opp: s.opp, Reg.otp: s.otp, Reg.lvp: s.lvp] {
                 if let v, v != devProt[reg] {
@@ -317,7 +284,6 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
                 }
             }
         }
-        charger.onUpdate(s, kind)
     }
 
     /// Mirrors the device setpoints into the input fields only when they changed on
@@ -332,12 +298,22 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
 
     // ---- actions -------------------------------------------------------------
 
+    /// Runs an engine command; a refusal (not connected, soft limit, charge running) goes to the status line.
+    private func run(_ ok: String? = nil, _ cmd: () throws -> Void) {
+        do {
+            try cmd()
+            if let ok { status = ok }
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
     func applySetpoints() {
-        guard let dev else { return }
+        guard connected else { return }
         let v = (spV * 100).rounded() / 100, i = (spI * 1000).rounded() / 1000
-        if state.setVoltage.map({ abs($0 - v) > 0.004 }) ?? true { dev.setVoltage(v) }
-        if state.setCurrent.map({ abs($0 - i) > 0.0004 }) ?? true { dev.setCurrent(i) }
-        status = L("Уставка: %.2f В, %.3f А", v, i)
+        let newV = state.setVoltage.map({ abs($0 - v) > 0.004 }) ?? true
+        let newI = state.setCurrent.map({ abs($0 - i) > 0.0004 }) ?? true
+        run(L("Уставка: %.2f В, %.3f А", v, i)) { try engine.set(v: newV ? v : nil, i: newI ? i : nil) }
     }
 
     /// For the ▲▼ buttons: write to the device after a pause, not on every auto-repeat step
@@ -349,17 +325,10 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
     }
 
-    func toggleOutput() {
-        guard let dev else { return }
-        let on = !state.outputOn
-        if !on && charger.active {
-            charger.stop(L("Выход выключен вручную — заряд прерван"), ok: false)
-            return
-        }
-        dev.setOutput(on)
-    }
+    /// During a charge "off" aborts the charge (the engine does that).
+    func toggleOutput() { run { try engine.setOutput(!state.outputOn) } }
 
-    func toggleMetering() { dev?.setMetering(!state.meteringOn) }
+    func toggleMetering() { run { try engine.setMetering(!state.meteringOn) } }
 
     func loadPreset(_ n: Int) {
         guard state.presets.count >= n else { return }
@@ -368,15 +337,15 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
         applySetpoints()
     }
 
-    func savePreset(_ n: Int) { dev?.setPreset(n, v: spV, a: spI) }
+    func savePreset(_ n: Int) { run { try engine.savePreset(n, v: spV, i: spI) } }
 
     func writeProtection(_ reg: UInt8) {
-        guard let dev, let v = protEdit[reg] else { return }
-        dev.set(reg, v)
-        status = L("Защита записана")
+        guard let v = protEdit[reg] else { return }
+        run(L("Защита записана")) { try engine.setProtection(reg, v) }
     }
 
-    func setByte(_ reg: UInt8, _ v: Int) { dev?.set(reg, byte: UInt8(v)) }
+    func setBrightness(_ v: Int) { run { try engine.setBrightness(v) } }
+    func setVolume(_ v: Int) { run { try engine.setVolume(v) } }
 
     // ---- charging ------------------------------------------------------------
 
@@ -396,11 +365,8 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
     }
 
     func toggleCharge() {
-        if charger.active {
-            charger.stop(L("Остановлено пользователем"), ok: false)
-            return
-        }
-        guard let dev else { return }
+        if charging { return engine.stopCharge() }
+        guard connected else { return }
         if let prot = state.protection, !prot.isEmpty {
             return alert(L("На приборе активна защита %@ — заряд не начат.", prot)
                 + (prot == "LVP" ? " " + L("Входное напряжение %@ В ниже порога LVP %@ В: проверьте питание на Type-C.",
@@ -411,38 +377,26 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
         if v > normV + 0.05
             && !confirm(L("%.2f В — выше нормы для выбранного профиля (%.2f В). Точно продолжить?", v, normV),
                         danger: true) { return }
-        // OVP too high — no safeguard; too low (left over from a previous charge) — it trips at once.
-        // OCP — likewise: in CC the device itself holds chI, the 0.2 A margin covers measurement noise.
-        var guards: [(reg: UInt8, value: Double, old: Double, text: String)] = []
-        if let ovp = state.ovp, ovp > v + 1.0 || ovp < v + 0.2 {
-            guards.append((Reg.ovp, v + 0.3, ovp, L("OVP = %.2f В (сейчас %.2f)", v + 0.3, ovp)))
+        // A hardware safeguard in case the app hangs; the engine keeps the previous values.
+        let guards = engine.chargeGuards(v: v, i: chI).map {
+            L($0.reg == Reg.ovp ? "OVP = %.2f В (сейчас %.2f)" : "OCP = %.2f А (сейчас %.2f)", $0.value, $0.old)
         }
-        if let ocp = state.ocp, ocp > chI + 0.5 || ocp < chI + 0.1 {
-            guards.append((Reg.ocp, chI + 0.2, ocp, L("OCP = %.2f А (сейчас %.2f)", chI + 0.2, ocp)))
+        let writeGuards = !guards.isEmpty
+            && confirm(L("Записать защиты как страховку на время заряда: %@?", guards.joined(separator: ", ")))
+        do {
+            try engine.startCharge(ChargeParams(v: v, i: chI, cutoff: chCut, maxMin: chMax,
+                                                maxMah: isNiMH ? chCap * nimhOvercharge : nil),
+                                   guards: writeGuards)
+        } catch {
+            return alert(error.localizedDescription)
         }
-        if !guards.isEmpty,
-           confirm(L("Записать защиты как страховку на время заряда: %@?",
-                     guards.map(\.text).joined(separator: ", "))) {
-            for g in guards {
-                // on a repeated charge do not overwrite the original value with a charging one
-                if protBackup[String(g.reg)] == nil { protBackup[String(g.reg)] = g.old }
-                dev.set(g.reg, g.value)
-            }
-        }
-        // The auto-stop is in software: keep the system from putting the Mac or the app (App Nap) to sleep.
-        activity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiated, .idleSystemSleepDisabled], reason: "Заряд АКБ")
         charging = true
-        charger.start(dev: dev, meteringOn: state.meteringOn, v: v, i: chI, cutoff: chCut, maxMin: chMax,
-                      maxMah: isNiMH ? chCap * nimhOvercharge : nil)
         tab = 1
         if window > 0 && window < 3600 { window = 0 }
     }
 
     private func chargeFinished(_ msg: String, _ ok: Bool) {
         charging = false
-        if let activity { ProcessInfo.processInfo.endActivity(activity) }
-        activity = nil
         chargeStatus = (ok ? "✅ " : "⚠ ") + msg
         notify(msg)
         NSSound.beep()
