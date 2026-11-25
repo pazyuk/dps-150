@@ -60,7 +60,7 @@ cat > "$OUT/Info.plist" <<EOF
   <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
   <key>NSHumanReadableCopyright</key><string>© 2026 Alexey Pazyuk. GPL-3.0-or-later.</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSLocalNetworkUsageDescription</key><string>Bridge mode lets the DPS-150 iPad app on your network show and control the power supply.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Bridge mode lets the DPS-150 app on an iPad or iPhone on your network show and control the power supply.</string>
   <key>NSBonjourServices</key><array><string>_dpsbridge._tcp</string></array>
   $UPDATE_KEY
 </dict></plist>

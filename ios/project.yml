@@ -1,4 +1,4 @@
-# DPS-150 Remote: the iPad (later iPhone) client of the bridge.
+# DPS-150 Remote: the iPad and iPhone client of the bridge.
 # The Xcode project is generated:  cd ios && xcodegen
 name: DPS150Remote
 options:
@@ -24,7 +24,7 @@ targets:
         PRODUCT_NAME: DPS-150 Remote
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
-        TARGETED_DEVICE_FAMILY: "2"   # iPad; "1,2" when the iPhone layout is ready
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
     info:
@@ -38,6 +38,10 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true   # ws:// on the LAN, no TLS
         UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

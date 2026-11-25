@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Screens: the console (big readouts, output, setpoints, presets) and the plot.
-// Sized for a tablet on a stand: read from 1.5–2 m, hit targets of 60 pt and more.
+// Regular size (iPad): sized for a tablet on a stand — read from 1.5–2 m, hit targets of
+// 60 pt and more. Compact size (iPhone, iPad in Split View): the same screens, smaller,
+// and the controls scroll under the readouts.
 import Charts
 import DPSBridgeKit
 import SwiftUI
@@ -9,8 +11,11 @@ struct RootView: View {
     let app: AppState
     @State private var settings = false
     @AppStorage("tab") private var tab = 0
+    @Environment(\.horizontalSizeClass) private var hsc
+    @Environment(\.verticalSizeClass) private var vsc
 
     private var c: BridgeClient { app.client }
+    private var compact: Bool { hsc == .compact || vsc == .compact }
 
     var body: some View {
         Group {
@@ -55,26 +60,28 @@ struct RootView: View {
                         Text("● \(c.state.model ?? "DPS-150") \(c.state.fw ?? "")")
                     }
                 }
-                .font(.title2.bold())
+                .font(compact ? .headline : .title2.bold())
+                .lineLimit(2).minimumScaleFactor(0.7)
                 .foregroundStyle(offline ? .white : c.state.connected ? cOK : cV)
                 Text((app.address?.name ?? c.bridgeName) + (!offline && c.role == "view" ? " · " + L("только просмотр") : ""))
                     .font(.callout).foregroundStyle(offline ? .white : cDim)
             }
             Spacer()
             Button { settings = true } label: {
-                Image(systemName: "gearshape.fill").font(.title).frame(width: 64, height: 64)
+                Image(systemName: "gearshape.fill").font(compact ? .title2 : .title)
+                    .frame(width: compact ? 48 : 64, height: compact ? 48 : 64)
             }
             .tint(offline ? .white : cDim)
             .accessibilityLabel(L("Настройки"))
             Button { app.run { await $0.estop() } } label: {
-                Text("СТОП").font(.system(size: 32, weight: .heavy)).foregroundStyle(.white)
-                    .frame(width: 150, height: 88)
+                Text("СТОП").font(.system(size: compact ? 24 : 32, weight: .heavy)).foregroundStyle(.white)
+                    .frame(width: compact ? 104 : 150, height: compact ? 60 : 88)
                     .background(cStop, in: RoundedRectangle(cornerRadius: 18))
                     .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white, lineWidth: 3))
             }
             .accessibilityHint(L("Аварийно выключает выход"))
         }
-        .padding(.horizontal, 20).padding(.vertical, 10)
+        .padding(.horizontal, compact ? 12 : 20).padding(.vertical, compact ? 6 : 10)
         .background(offline ? cBad : Color.black)
     }
 }
@@ -91,6 +98,7 @@ struct AlarmView: View {
             VStack(spacing: 24) {
                 Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").font(.system(size: 120))
                 Text(text).font(.system(size: 44, weight: .bold)).multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.5)
                 Text("Нажмите, чтобы закрыть").font(.title2)
             }
             .foregroundStyle(.white).padding(40)
@@ -133,7 +141,10 @@ struct SettingsView: View {
 struct ConsoleView: View {
     let app: AppState
     @State private var savePreset: Int?
+    @Environment(\.horizontalSizeClass) private var hsc
+    @Environment(\.verticalSizeClass) private var vsc
 
+    private var compact: Bool { hsc == .compact || vsc == .compact }
     private var c: BridgeClient { app.client }
     private var s: BridgeState { c.state }
     private var live: Bool { c.link == .online && s.connected }
@@ -142,7 +153,16 @@ struct ConsoleView: View {
 
     var body: some View {
         GeometryReader { g in
-            if g.size.width > g.size.height {
+            if compact {
+                // phone: the readouts stay put, the controls scroll
+                let wide = g.size.width > g.size.height
+                let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+                layout {
+                    meter.frame(width: wide ? g.size.width * 0.42 : nil).fixedSize(horizontal: false, vertical: !wide)
+                    ScrollView { controls(presetColumns: 3) }
+                }
+                .padding(10)
+            } else if g.size.width > g.size.height {
                 HStack(alignment: .top, spacing: 16) {
                     meter.frame(width: g.size.width * 0.46)
                     VStack(spacing: 0) {
@@ -179,17 +199,18 @@ struct ConsoleView: View {
     }
 
     private func chip(_ text: String, _ bg: Color, _ fg: Color = Color(hex: 0x101010)) -> some View {
-        Text(text).font(.title3.bold()).foregroundStyle(fg)
-            .frame(maxWidth: .infinity, minHeight: 40)
+        Text(text).font(compact ? .subheadline.bold() : .title3.bold()).foregroundStyle(fg)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity, minHeight: compact ? 28 : 40)
             .background(bg, in: Capsule())
     }
 
     private var meter: some View {
         let tm = c.tm
-        return VStack(spacing: 10) {
-            readout(tm?.v, 3, "V", cV, 130)
-            readout(tm?.i, 3, "A", cI, 130)
-            readout(tm?.p, 2, "W", cP, 64)
+        return VStack(spacing: compact ? 6 : 10) {
+            readout(tm?.v, 3, "V", cV, compact ? 60 : 130)
+            readout(tm?.i, 3, "A", cI, compact ? 60 : 130)
+            readout(tm?.p, 2, "W", cP, compact ? 32 : 64)
             HStack(spacing: 8) {
                 if live && s.output { chip("ON", cOK) } else { chip("OFF", cOff, cDim) }
                 if live, let mode = tm?.mode {
@@ -212,14 +233,14 @@ struct ConsoleView: View {
                 Spacer()
                 Text(L("%@ Вт·ч", fmt(tm?.wh, 2)))
             }
-            .font(.system(size: 18, design: .monospaced)).foregroundStyle(cDim)
+            .font(.system(size: compact ? 13 : 18, design: .monospaced)).foregroundStyle(cDim)
             .lineLimit(1).minimumScaleFactor(0.6)
         }
     }
 
     private func controls(presetColumns: Int) -> some View {
         VStack(spacing: 12) {
-            OutputButton(app: app)
+            OutputButton(app: app, compact: compact)
             if c.program.state == "running" {
                 VStack(spacing: 10) {
                     Text(c.program.msg).font(.title3).frame(maxWidth: .infinity, alignment: .leading)
@@ -230,10 +251,10 @@ struct ConsoleView: View {
                 }
                 .padding(14).background(cPanel, in: RoundedRectangle(cornerRadius: 18))
             } else {
-                Setpoint(app: app, title: L("Напряжение"), unit: L("В"), value: s.vset, hi: vMax, dec: 2,
-                         steps: [0.01, 0.1, 1], color: cV) { await $0.set(v: $1) }
-                Setpoint(app: app, title: L("Ток"), unit: L("А"), value: s.iset, hi: iMax, dec: 3,
-                         steps: [0.001, 0.01, 0.1], color: cI) { await $0.set(i: $1) }
+                Setpoint(app: app, compact: compact, title: L("Напряжение"), unit: L("В"), value: s.vset, hi: vMax,
+                         dec: 2, steps: [0.01, 0.1, 1], color: cV) { await $0.set(v: $1) }
+                Setpoint(app: app, compact: compact, title: L("Ток"), unit: L("А"), value: s.iset, hi: iMax,
+                         dec: 3, steps: [0.001, 0.01, 0.1], color: cI) { await $0.set(i: $1) }
                 presets(columns: presetColumns)
             }
         }
@@ -251,7 +272,7 @@ struct ConsoleView: View {
                         .font(.system(size: 15, design: .monospaced)).foregroundStyle(cDim)
                         .lineLimit(1).minimumScaleFactor(0.6)
                 }
-                .frame(maxWidth: .infinity, minHeight: 64)
+                .frame(maxWidth: .infinity, minHeight: compact ? 52 : 64)
                 .background(cOff, in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(RoundedRectangle(cornerRadius: 14))
                 .onTapGesture { app.run { await $0.applyPreset(n) } }
@@ -274,6 +295,7 @@ struct ConsoleView: View {
 /// On: hold for 0.6 s (no accidental touches). Off: a single tap.
 struct OutputButton: View {
     let app: AppState
+    var compact = false
     @State private var pressing = false
     @State private var confirm = false
 
@@ -288,11 +310,11 @@ struct OutputButton: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(on ? "ВЫХОД ВКЛ" : "ВЫХОД ВЫКЛ").font(.system(size: 34, weight: .heavy))
-            Text(on ? "нажмите, чтобы выключить" : "удерживайте, чтобы включить").font(.title3)
+            Text(on ? "ВЫХОД ВКЛ" : "ВЫХОД ВЫКЛ").font(.system(size: compact ? 26 : 34, weight: .heavy))
+            Text(on ? "нажмите, чтобы выключить" : "удерживайте, чтобы включить").font(compact ? .subheadline : .title3)
         }
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, minHeight: 116)
+        .frame(maxWidth: .infinity, minHeight: compact ? 80 : 116)
         .background(alignment: .leading) {
             GeometryReader { g in
                 Rectangle().fill(.white.opacity(0.3))
@@ -319,6 +341,7 @@ struct OutputButton: View {
 /// A setpoint: ± buttons send at once, a tap on the number opens the keypad.
 struct Setpoint: View {
     let app: AppState
+    var compact = false
     let title: String
     let unit: String
     let value: Double?
@@ -352,28 +375,31 @@ struct Setpoint: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(.title3).foregroundStyle(cDim)
+                Text(title).font(compact ? .body : .title3).foregroundStyle(cDim)
                 Spacer()
                 Button { keypad = true } label: {
                     Text(fmt(pending ?? value, dec) + " " + unit)
-                        .font(.system(size: 44, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(color).frame(minHeight: 60)
+                        .font(.system(size: compact ? 32 : 44, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(color).frame(minHeight: compact ? 44 : 60)
                 }
                 .accessibilityLabel(title)
                 .accessibilityValue(fmt(pending ?? value, dec) + " " + unit)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: compact ? 4 : 8) {
                 ForEach(steps.reversed().map { -$0 } + steps, id: \.self) { d in
                     Button { if let base = pending ?? value { commit(base + d) } } label: {
-                        Text(label(d)).font(.title2.weight(.semibold).monospacedDigit())
-                            .frame(maxWidth: .infinity, minHeight: 60)
+                        Text(label(d)).font((compact ? Font.callout : .title2).weight(.semibold).monospacedDigit())
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity, minHeight: compact ? 48 : 60)
                     }
                     .buttonStyle(.bordered).tint(color)
+                    .buttonBorderShape(.roundedRectangle(radius: 12))
+                    .controlSize(compact ? .small : .regular)
                     .accessibilityLabel(title + " " + label(d))
                 }
             }
         }
-        .padding(14)
+        .padding(compact ? 10 : 14)
         .background(cPanel, in: RoundedRectangle(cornerRadius: 18))
         .sheet(isPresented: $keypad) {
             Keypad(title: title, unit: unit, hi: hi) { commit($0) }
@@ -428,7 +454,7 @@ struct Keypad: View {
         }
         .padding(24)
         .frame(maxWidth: 460)
-        .presentationDetents([.height(640)])
+        .presentationDetents([.height(640), .large])
     }
 }
 
@@ -456,6 +482,7 @@ struct PlotView: View {
     let app: AppState
     @State private var window = 300.0
     @State private var frozen: [Telemetry]?   // the snapshot shown while paused
+    @Environment(\.horizontalSizeClass) private var hsc
 
     private static let windows: [(String, Double)] = [
         ("30 с", 30), ("1 мин", 60), ("5 мин", 300), ("15 мин", 900), ("1 ч", 3600), ("Всё", 0),
@@ -488,20 +515,25 @@ struct PlotView: View {
     var body: some View {
         let pts = points
         VStack(spacing: 12) {
-            HStack(spacing: 12) {
+            // a phone in portrait: the window picker gets its own row
+            let bar = hsc == .compact ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+            bar {
                 Picker("Окно", selection: $window) {
                     ForEach(Self.windows, id: \.1) { Text(LocalizedStringKey($0.0)).tag($0.1) }
                 }
                 .pickerStyle(.segmented)
+                HStack(spacing: 12) {
                 Button { frozen = frozen == nil ? app.client.history : nil } label: {
                     Label(frozen == nil ? "Пауза" : "Дальше", systemImage: frozen == nil ? "pause.fill" : "play.fill")
-                        .frame(minWidth: 110, minHeight: 60)
+                        .frame(minWidth: 110, maxWidth: hsc == .compact ? .infinity : nil, minHeight: hsc == .compact ? 44 : 60)
                 }
                 .buttonStyle(.bordered)
                 ShareLink(item: CSVFile(rows: app.client.history), preview: SharePreview("dps150.csv")) {
-                    Label("CSV", systemImage: "square.and.arrow.up").frame(minWidth: 90, minHeight: 60)
+                    Label("CSV", systemImage: "square.and.arrow.up")
+                        .frame(minWidth: 90, maxWidth: hsc == .compact ? .infinity : nil, minHeight: hsc == .compact ? 44 : 60)
                 }
                 .buttonStyle(.bordered)
+                }
             }
             if pts.isEmpty {
                 ContentUnavailableView("Нет данных", systemImage: "chart.xyaxis.line")

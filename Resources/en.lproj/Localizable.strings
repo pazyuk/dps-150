@@ -185,8 +185,8 @@
 "Открыть окно" = "Open Window";
 "Выключить мост" = "Turn Bridge Off";
 "Завершить" = "Quit";
-"Режим моста: управление с iPad по Wi-Fi" = "Bridge mode: control from an iPad over Wi-Fi";
+"Режим моста: управление с iPad или iPhone по Wi-Fi" = "Bridge mode: control from an iPad or iPhone over Wi-Fi";
 "Пока мост включён, Mac не засыпает, а приложение остаётся в строке меню и после закрытия окна. Управлять может только клиент, сопряжённый по QR-коду; остальные в локальной сети могут только смотреть." = "While the bridge is on, the Mac stays awake and the app remains in the menu bar after the window is closed. Only a client paired with the QR code can control the device; everyone else on the local network can only watch.";
 "Мягкие лимиты (0 — без лимита)" = "Soft limits (0 — no limit)";
-"Выше лимитов не пропустит ни одна команда — ни из этого окна, ни с iPad, ни заряд." = "No command gets past the limits — not from this window, not from an iPad, not a charge.";
-"Отсканируйте в приложении на iPad" = "Scan in the iPad app";
+"Выше лимитов не пропустит ни одна команда — ни из этого окна, ни с iPad или iPhone, ни заряд." = "No command gets past the limits — not from this window, not from an iPad or iPhone, not a charge.";
+"Отсканируйте в приложении на iPad или iPhone" = "Scan in the iPad or iPhone app";

@@ -572,7 +572,7 @@ struct SettingsView: View {
     private var bridgeTab: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
-                Toggle("Режим моста: управление с iPad по Wi-Fi", isOn: $m.bridgeOn)
+                Toggle("Режим моста: управление с iPad или iPhone по Wi-Fi", isOn: $m.bridgeOn)
                 Text(m.bridgeStatusText).foregroundStyle(m.bridgeStatus.error == nil ? cDim : cBad)
                 Text("Пока мост включён, Mac не засыпает, а приложение остаётся в строке меню и после закрытия окна. Управлять может только клиент, сопряжённый по QR-коду; остальные в локальной сети могут только смотреть.")
                     .font(.callout).foregroundStyle(cDim)
@@ -584,14 +584,14 @@ struct SettingsView: View {
                     }
                     .padding(6)
                 }
-                Text("Выше лимитов не пропустит ни одна команда — ни из этого окна, ни с iPad, ни заряд.")
+                Text("Выше лимитов не пропустит ни одна команда — ни из этого окна, ни с iPad или iPhone, ни заряд.")
                     .font(.callout).foregroundStyle(cDim)
                 Spacer()
             }
             if let link = m.bridgeLink, let qr = qrImage(link) {
                 VStack {
                     Image(nsImage: qr).interpolation(.none).resizable().frame(width: 190, height: 190)
-                    Text("Отсканируйте в приложении на iPad").font(.callout)
+                    Text("Отсканируйте в приложении на iPad или iPhone").font(.callout)
                     Text(link).font(.caption2).foregroundStyle(cDim).textSelection(.enabled)
                         .lineLimit(3).frame(width: 190)
                 }
