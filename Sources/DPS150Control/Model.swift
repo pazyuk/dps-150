@@ -307,7 +307,7 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
         case .chargeStatus(let s):
             charging = true   // also when a bridge client started the charge
             chargeStatus = s
-        case .chargeFinished(let msg, let ok):
+        case .chargeFinished(let msg, let ok, _):
             chargeFinished(msg, ok)
         }
     }

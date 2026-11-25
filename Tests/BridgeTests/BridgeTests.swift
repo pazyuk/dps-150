@@ -146,7 +146,7 @@ import XCTest
         XCTAssertEqual(ack.err, "program_running")
         ack = await c.stopProgram()
         XCTAssertTrue(ack.ok)
-        try await until(3, "program aborted") { c.program.state == "aborted" && events == ["charge_aborted"] }
+        try await until(3, "program aborted") { c.program.state == "aborted" && events == ["charge_stopped"] }
         try await until(3, "output off") { !c.state.output }
     }
 

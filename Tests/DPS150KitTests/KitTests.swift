@@ -179,7 +179,7 @@ final class KitTests: XCTestCase {
         let (e, fake, defaults) = makeEngine(speedup: 1500)
         var finished: [(String, Bool)] = []
         let lock = NSLock()
-        e.subscribe(on: .global()) { if case .chargeFinished(let m, let ok) = $0 { lock.withLock { finished.append((m, ok)) } } }
+        e.subscribe(on: .global()) { if case .chargeFinished(let m, let ok, _) = $0 { lock.withLock { finished.append((m, ok)) } } }
         waitUntil(2, "dump") { e.snapshot.ovp != nil }
 
         let p = ChargeParams(v: 4.2, i: 0.4, cutoff: 0.08, maxMin: 240)
@@ -217,7 +217,7 @@ final class KitTests: XCTestCase {
         var events: [String] = []
         e.subscribe {
             switch $0 {
-            case .chargeFinished(_, let ok): events.append("finished \(ok)")
+            case .chargeFinished(_, let ok, let byUser): events.append("finished \(ok) \(byUser)")
             case .closed: events.append("closed")
             case .lost(_, let wasCharging): events.append("lost \(wasCharging)"); lost.fulfill()
             default: break
@@ -227,7 +227,7 @@ final class KitTests: XCTestCase {
         try e.startCharge(ChargeParams(v: 4.2, i: 0.4, cutoff: 0.08, maxMin: 240), guards: false)
         fake.freeze()
         wait(for: [lost], timeout: 12)
-        XCTAssertEqual(events, ["finished false", "closed", "lost true"])
+        XCTAssertEqual(events, ["finished false false", "closed", "lost true"])
         XCTAssertFalse(e.isConnected)
         XCTAssertFalse(e.isCharging)
     }

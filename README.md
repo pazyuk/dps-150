@@ -73,6 +73,11 @@ can try everything, including a full charge.
 - **Protections:** OVP, OCP, OPP, OTP, LVP — read and write, on the charger screen
   and in Settings (⌘,).
 - **Device** (in Settings): model and versions, output limits, brightness, volume.
+- **Bridge mode** (Settings → Bridge, experimental): the Mac shares the device on the
+  local network so that the iPad app in `ios/` can show and control it — large readouts,
+  output and emergency STOP, setpoints, presets, plot. Pair by scanning the QR code;
+  unpaired clients can only watch. All automation and safety stops stay on the Mac.
+  Soft limits set there cannot be exceeded by any client or by a charge.
 
 ## ⚠ Safety
 
@@ -108,8 +113,9 @@ Requires macOS 14+ and Xcode or the Command Line Tools.
 ```bash
 swift run DPS150Control --demo   # run with the emulator
 swift run DPS150Control          # run with a real device
-swift test                       # ~25 s: protocol, client and charging against the emulator
+swift test                       # ~1 min: protocol, client, charging, engine and bridge against the emulator
 ./build_app.sh --install         # dist/DPS-150 Control.app → /Applications
+cd ios && xcodegen && open DPS150Remote.xcodeproj   # the iPad app (needs XcodeGen)
 ```
 
 `swift run` always shows the Russian (source-language) UI; translations are picked
@@ -125,10 +131,15 @@ Sources/DPS150Kit/Protocol.swift   frames, registers, incremental parser, Device
 Sources/DPS150Kit/Device.swift     serial client: reader thread + write queue
 Sources/DPS150Kit/Fake.swift       DPS-150 emulator with a Li-ion cell model (demo and tests)
 Sources/DPS150Kit/Charge.swift     CC/CV charge controller with auto cutoff
+Sources/DPS150Kit/Engine.swift     owns the device: state, charge, link watchdog, limits, estop
+Sources/DPS150Kit/Bridge.swift     bridge mode: WebSocket server on top of the engine
+Sources/DPSBridgeKit/              Bridge API models and client (macOS + iOS)
 Sources/DPS150Control/             the app: Model.swift (state), Views.swift (UI)
+ios/                               the iPad app, a bridge client (project.yml for XcodeGen)
 Resources/*.lproj                  localizations (keys are the Russian source strings)
-Tests/                             protocol, client and charging against the emulator
-docs/PROTOCOL.md                   protocol reference (in Russian)
+Tests/                             protocol, client, charging, engine and bridge API against the emulator
+docs/PROTOCOL.md                   device protocol reference (in Russian)
+docs/BRIDGE_API.md                 bridge API contract (in Russian)
 ```
 
 ## Troubleshooting

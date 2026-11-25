@@ -78,7 +78,8 @@ public final class Engine {
         case lost(String, wasCharging: Bool)     // link lost; `.closed` has already been sent
         case limitsChanged
         case chargeStatus(String)
-        case chargeFinished(String, ok: Bool)
+        /// byUser: stopped on request (stop, output off, estop, disconnect) — not an alarm.
+        case chargeFinished(String, ok: Bool, byUser: Bool)
     }
 
     private let q = DispatchQueue(label: "dps150.engine")
@@ -91,6 +92,7 @@ public final class Engine {
     private var gen = 0          // filters out frames from a previous connection
     private var state = DeviceState()
     private var activity: NSObjectProtocol?
+    private var userStop = false   // the charge is being stopped on request, see stopCharge(_:)
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -99,7 +101,7 @@ public final class Engine {
         charger.onFinished = { [unowned self] msg, ok in
             if let activity { ProcessInfo.processInfo.endActivity(activity) }
             activity = nil
-            emit(.chargeFinished(msg, ok: ok))
+            emit(.chargeFinished(msg, ok: ok, byUser: userStop))
         }
         timer.schedule(deadline: .now() + 2, repeating: 2)
         timer.setEventHandler { [unowned self] in poll() }
@@ -151,7 +153,7 @@ public final class Engine {
     }
 
     /// Stops the charge (output off) and closes the port.
-    public func disconnect() { q.sync { close() } }
+    public func disconnect() { q.sync { close(byUser: true) } }
 
     private func callbacks() -> (frame: (Frame) -> Void, error: (String) -> Void) {
         gen += 1
@@ -160,9 +162,13 @@ public final class Engine {
                 { [weak self] m in self?.q.async { if self?.gen == g { self?.lost(m) } } })
     }
 
-    private func close() {
+    private func close(byUser: Bool = false) {
         guard let dev else { return }
-        if charger.active { charger.stop(L("Отключение от прибора — заряд остановлен"), ok: false) }
+        if byUser {
+            stopCharge(L("Отключение от прибора — заряд остановлен"))
+        } else if charger.active {
+            charger.stop(L("Отключение от прибора — заряд остановлен"), ok: false)
+        }
         gen += 1
         dev.close()   // flushes the queue (including "output off") and closes the session
         self.dev = nil
@@ -255,7 +261,7 @@ public final class Engine {
             let dev = try device()
             if charger.active {
                 guard !on else { throw EngineError.busy }
-                return charger.stop(L("Выход выключен вручную — заряд прерван"), ok: false)
+                return stopCharge(L("Выход выключен вручную — заряд прерван"))
             }
             // setpoints dialed in with the knob (or older than the limits) count too
             if on { try check(v: state.setVoltage, i: state.setCurrent) }
@@ -267,7 +273,7 @@ public final class Engine {
     public func estop() {
         q.sync {
             dev?.estop()
-            if charger.active { charger.stop(L("Аварийный стоп"), ok: false) }
+            stopCharge(L("Аварийный стоп"))
         }
     }
 
@@ -351,7 +357,13 @@ public final class Engine {
         }
     }
 
-    public func stopCharge() {
-        q.sync { if charger.active { charger.stop(L("Остановлено пользователем"), ok: false) } }
+    public func stopCharge() { q.sync { stopCharge(L("Остановлено пользователем")) } }
+
+    /// A stop somebody asked for: reported with byUser, so that clients do not raise an alarm.
+    private func stopCharge(_ msg: String) {
+        guard charger.active else { return }
+        userStop = true
+        charger.stop(msg, ok: false)
+        userStop = false
     }
 }

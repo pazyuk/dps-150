@@ -1,0 +1,517 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Screens: the console (big readouts, output, setpoints, presets) and the plot.
+// Sized for a tablet on a stand: read from 1.5–2 m, hit targets of 60 pt and more.
+import Charts
+import DPSBridgeKit
+import SwiftUI
+
+struct RootView: View {
+    let app: AppState
+    @State private var settings = false
+    @AppStorage("tab") private var tab = 0
+
+    private var c: BridgeClient { app.client }
+
+    var body: some View {
+        Group {
+            if app.address == nil {
+                PairView(app: app)
+            } else {
+                VStack(spacing: 0) {
+                    header
+                    TabView(selection: $tab) {
+                        ConsoleView(app: app).tabItem { Label("Пульт", systemImage: "dial.medium") }.tag(0)
+                        PlotView(app: app).tabItem { Label("График", systemImage: "chart.xyaxis.line") }.tag(1)
+                    }
+                }
+                .background(Color.black)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let t = app.toast {
+                Text(t).font(.title3.weight(.semibold)).padding(.horizontal, 24).padding(.vertical, 14)
+                    .background(cOff, in: Capsule()).overlay(Capsule().stroke(cV, lineWidth: 2))
+                    .padding(.bottom, 90).transition(.opacity)
+            }
+        }
+        .animation(.default, value: app.toast)
+        .overlay {
+            if let a = app.alarm { AlarmView(text: a.text, ok: a.ok) { app.dismissAlarm() } }
+        }
+        .sheet(isPresented: $settings) { SettingsView(app: app) }
+    }
+
+    /// Link status on the left; the emergency STOP always in the same corner, on every screen.
+    private var header: some View {
+        let offline = c.link != .online
+        return HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Group {
+                    if offline {
+                        Text("НЕТ СВЯЗИ С МОСТОМ")
+                    } else if !c.state.connected {
+                        Text("Мост не подключён к прибору")
+                    } else {
+                        Text("● \(c.state.model ?? "DPS-150") \(c.state.fw ?? "")")
+                    }
+                }
+                .font(.title2.bold())
+                .foregroundStyle(offline ? .white : c.state.connected ? cOK : cV)
+                Text((app.address?.name ?? c.bridgeName) + (!offline && c.role == "view" ? " · " + L("только просмотр") : ""))
+                    .font(.callout).foregroundStyle(offline ? .white : cDim)
+            }
+            Spacer()
+            Button { settings = true } label: {
+                Image(systemName: "gearshape.fill").font(.title).frame(width: 64, height: 64)
+            }
+            .tint(offline ? .white : cDim)
+            .accessibilityLabel(L("Настройки"))
+            Button { app.run { await $0.estop() } } label: {
+                Text("СТОП").font(.system(size: 32, weight: .heavy)).foregroundStyle(.white)
+                    .frame(width: 150, height: 88)
+                    .background(cStop, in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white, lineWidth: 3))
+            }
+            .accessibilityHint(L("Аварийно выключает выход"))
+        }
+        .padding(.horizontal, 20).padding(.vertical, 10)
+        .background(offline ? cBad : Color.black)
+    }
+}
+
+struct AlarmView: View {
+    let text: String
+    let ok: Bool
+    let dismiss: () -> Void
+    @State private var flash = false
+
+    var body: some View {
+        ZStack {
+            (ok ? cGo : cBad).opacity(ok || flash ? 1 : 0.55).ignoresSafeArea()
+            VStack(spacing: 24) {
+                Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").font(.system(size: 120))
+                Text(text).font(.system(size: 44, weight: .bold)).multilineTextAlignment(.center)
+                Text("Нажмите, чтобы закрыть").font(.title2)
+            }
+            .foregroundStyle(.white).padding(40)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: dismiss)
+        .onAppear { withAnimation(.easeInOut(duration: 0.4).repeatForever()) { flash = true } }
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+struct SettingsView: View {
+    @Bindable var app: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Мост") {
+                    LabeledContent("Имя", value: app.address?.name ?? app.client.bridgeName)
+                    LabeledContent("Адрес", value: app.address.map { "\($0.host):\($0.port)" } ?? "—")
+                    LabeledContent("Доступ", value: app.client.role == "control" ? L("управление") : L("только просмотр"))
+                    Button("Забыть мост", role: .destructive) {
+                        app.forget()
+                        dismiss()
+                    }
+                }
+                Section {
+                    Toggle("Не гасить экран, пока есть связь", isOn: $app.keepAwake)
+                }
+            }
+            .navigationTitle("Настройки")
+            .toolbar { Button("Готово") { dismiss() } }
+        }
+    }
+}
+
+// ---- console -------------------------------------------------------------
+
+struct ConsoleView: View {
+    let app: AppState
+    @State private var savePreset: Int?
+
+    private var c: BridgeClient { app.client }
+    private var s: BridgeState { c.state }
+    private var live: Bool { c.link == .online && s.connected }
+    private var vMax: Double { min(s.limitV ?? 30, s.vmaxDev.flatMap { $0 > 0 ? $0 : nil } ?? 30) }
+    private var iMax: Double { min(s.limitI ?? 5.1, s.imaxDev.flatMap { $0 > 0 ? $0 : nil } ?? 5.1) }
+
+    var body: some View {
+        GeometryReader { g in
+            if g.size.width > g.size.height {
+                HStack(alignment: .top, spacing: 16) {
+                    meter.frame(width: g.size.width * 0.46)
+                    VStack(spacing: 0) {
+                        controls(presetColumns: 3)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(16)
+            } else {
+                // the controls keep their size, the readouts take (and scale to) what is left
+                VStack(spacing: 12) {
+                    meter
+                    controls(presetColumns: 6).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                }
+                .padding(16)
+            }
+        }
+        .background(Color.black)
+    }
+
+    private func readout(_ v: Double?, _ dec: Int, _ unit: String, _ color: Color, _ size: CGFloat) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: 10) {
+            Spacer(minLength: 0)
+            Text(fmt(live ? v : nil, dec))
+                .font(.system(size: size, weight: .semibold, design: .monospaced))
+                .minimumScaleFactor(0.3).lineLimit(1)
+            Text(unit).font(.system(size: size * 0.4, weight: .medium))
+        }
+        .foregroundStyle(live ? color : cDim)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, maxHeight: size * 1.25)
+        .background(cPanel, in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func chip(_ text: String, _ bg: Color, _ fg: Color = Color(hex: 0x101010)) -> some View {
+        Text(text).font(.title3.bold()).foregroundStyle(fg)
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .background(bg, in: Capsule())
+    }
+
+    private var meter: some View {
+        let tm = c.tm
+        return VStack(spacing: 10) {
+            readout(tm?.v, 3, "V", cV, 130)
+            readout(tm?.i, 3, "A", cI, 130)
+            readout(tm?.p, 2, "W", cP, 64)
+            HStack(spacing: 8) {
+                if live && s.output { chip("ON", cOK) } else { chip("OFF", cOff, cDim) }
+                if live, let mode = tm?.mode {
+                    if s.output { chip(mode, mode == "CC" ? cI : cV) } else { chip(mode, cOff, cDim) }
+                } else {
+                    chip("—", cOff, cDim)
+                }
+                switch live ? s.protection : nil {
+                case nil: chip("—", cOff, cDim)
+                case "": chip(L("защиты OK"), Color(hex: 0x24402e), cOK)
+                case let p?: chip("⚠ \(p)", cBad, .white)
+                }
+            }
+            HStack {
+                Text(L("Вход %@ В", fmt(tm?.vin, 1)))
+                Spacer()
+                Text("\(fmt(tm?.temp, 0)) °C")
+                Spacer()
+                Text(L("%@ мА·ч", fmt(tm?.ah.map { $0 * 1000 }, 0)))
+                Spacer()
+                Text(L("%@ Вт·ч", fmt(tm?.wh, 2)))
+            }
+            .font(.system(size: 18, design: .monospaced)).foregroundStyle(cDim)
+            .lineLimit(1).minimumScaleFactor(0.6)
+        }
+    }
+
+    private func controls(presetColumns: Int) -> some View {
+        VStack(spacing: 12) {
+            OutputButton(app: app)
+            if c.program.state == "running" {
+                VStack(spacing: 10) {
+                    Text(c.program.msg).font(.title3).frame(maxWidth: .infinity, alignment: .leading)
+                    Button { app.run { await $0.stopProgram() } } label: {
+                        Text("■ Остановить заряд").font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 64)
+                    }
+                    .buttonStyle(.borderedProminent).tint(cStop)
+                }
+                .padding(14).background(cPanel, in: RoundedRectangle(cornerRadius: 18))
+            } else {
+                Setpoint(app: app, title: L("Напряжение"), unit: L("В"), value: s.vset, hi: vMax, dec: 2,
+                         steps: [0.01, 0.1, 1], color: cV) { await $0.set(v: $1) }
+                Setpoint(app: app, title: L("Ток"), unit: L("А"), value: s.iset, hi: iMax, dec: 3,
+                         steps: [0.001, 0.01, 0.1], color: cI) { await $0.set(i: $1) }
+                presets(columns: presetColumns)
+            }
+        }
+        .disabled(!live)
+        .opacity(live ? 1 : 0.5)
+    }
+
+    private func presets(columns: Int) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+            ForEach(1...6, id: \.self) { n in
+                let p = s.presets.count >= n ? s.presets[n - 1] : nil
+                VStack(spacing: 2) {
+                    Text("M\(n)").font(.title3.bold())
+                    Text(p.map { String(format: "%.2fV %.2fA", $0[0], $0[1]) } ?? "—")
+                        .font(.system(size: 15, design: .monospaced)).foregroundStyle(cDim)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+                .frame(maxWidth: .infinity, minHeight: 64)
+                .background(cOff, in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(RoundedRectangle(cornerRadius: 14))
+                .onTapGesture { app.run { await $0.applyPreset(n) } }
+                .onLongPressGesture(minimumDuration: 0.8) { savePreset = n }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(L("Нажмите — применить, удерживайте — записать текущие уставки"))
+            }
+        }
+        .confirmationDialog(L("Записать %@ В / %@ А в M%d?", fmt(s.vset, 2), fmt(s.iset, 3), savePreset ?? 0),
+                            isPresented: Binding(get: { savePreset != nil }, set: { if !$0 { savePreset = nil } }),
+                            titleVisibility: .visible) {
+            Button("Записать") {
+                if let n = savePreset, let v = s.vset, let i = s.iset { app.run { await $0.savePreset(n, v: v, i: i) } }
+            }
+        }
+    }
+}
+
+/// On: hold for 0.6 s (no accidental touches). Off: a single tap.
+struct OutputButton: View {
+    let app: AppState
+    @State private var pressing = false
+    @State private var confirm = false
+
+    private var on: Bool { app.client.state.output }
+
+    private func turnOn(confirmed: Bool) {
+        Task {
+            let a = await app.client.output(true, confirm: confirmed)
+            if a.err == "need_confirm" { confirm = true } else if !a.ok { app.show(AppState.text(a)) }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(on ? "ВЫХОД ВКЛ" : "ВЫХОД ВЫКЛ").font(.system(size: 34, weight: .heavy))
+            Text(on ? "нажмите, чтобы выключить" : "удерживайте, чтобы включить").font(.title3)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, minHeight: 116)
+        .background(alignment: .leading) {
+            GeometryReader { g in
+                Rectangle().fill(.white.opacity(0.3))
+                    .frame(width: pressing ? g.size.width : 0)
+                    .animation(pressing ? .linear(duration: 0.6) : .easeOut(duration: 0.15), value: pressing)
+            }
+        }
+        .background(on ? cStop : cGo)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .contentShape(RoundedRectangle(cornerRadius: 22))
+        .onTapGesture { if on { app.run { await $0.output(false) } } }
+        .onLongPressGesture(minimumDuration: 0.6, perform: { if !on { turnOn(confirmed: false) } },
+                            onPressingChanged: { pressing = $0 && !on })
+        .confirmationDialog(L("Включить выход при %@ В?", fmt(app.client.state.vset, 2)), isPresented: $confirm,
+                            titleVisibility: .visible) {
+            Button("Включить") { turnOn(confirmed: true) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { on ? app.run { await $0.output(false) } : turnOn(confirmed: false) }
+    }
+}
+
+/// A setpoint: ± buttons send at once, a tap on the number opens the keypad.
+struct Setpoint: View {
+    let app: AppState
+    let title: String
+    let unit: String
+    let value: Double?
+    let hi: Double
+    let dec: Int
+    let steps: [Double]
+    let color: Color
+    let send: @MainActor (BridgeClient, Double) async -> Ack
+
+    /// What we asked for and the bridge has not confirmed yet: fast taps add up from it,
+    /// not from the stale state.
+    @State private var pending: Double?
+    @State private var settle: Task<Void, Never>?
+    @State private var keypad = false
+
+    private func commit(_ target: Double) {
+        let k = pow(10, Double(dec))
+        let t = (min(max(target, 0), hi) * k).rounded() / k
+        pending = t
+        settle?.cancel()
+        settle = Task {
+            let a = await send(app.client, t)
+            if !a.ok { app.show(AppState.text(a)) }
+            if a.ok { try? await Task.sleep(for: .seconds(1.5)) }   // time for the state to come back
+            if !Task.isCancelled { pending = nil }
+        }
+    }
+
+    private func label(_ d: Double) -> String { (d > 0 ? "+" : "−") + String(format: "%g", abs(d)) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.title3).foregroundStyle(cDim)
+                Spacer()
+                Button { keypad = true } label: {
+                    Text(fmt(pending ?? value, dec) + " " + unit)
+                        .font(.system(size: 44, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(color).frame(minHeight: 60)
+                }
+                .accessibilityLabel(title)
+                .accessibilityValue(fmt(pending ?? value, dec) + " " + unit)
+            }
+            HStack(spacing: 8) {
+                ForEach(steps.reversed().map { -$0 } + steps, id: \.self) { d in
+                    Button { if let base = pending ?? value { commit(base + d) } } label: {
+                        Text(label(d)).font(.title2.weight(.semibold).monospacedDigit())
+                            .frame(maxWidth: .infinity, minHeight: 60)
+                    }
+                    .buttonStyle(.bordered).tint(color)
+                    .accessibilityLabel(title + " " + label(d))
+                }
+            }
+        }
+        .padding(14)
+        .background(cPanel, in: RoundedRectangle(cornerRadius: 18))
+        .sheet(isPresented: $keypad) {
+            Keypad(title: title, unit: unit, hi: hi) { commit($0) }
+        }
+    }
+}
+
+/// Own numeric keypad: big keys, no system keyboard covering half the screen.
+struct Keypad: View {
+    let title: String
+    let unit: String
+    let hi: Double
+    let apply: (Double) -> Void
+    @State private var text = ""
+    @Environment(\.dismiss) private var dismiss
+
+    private var number: Double? { Double(text).flatMap { (0...hi).contains($0) ? $0 : nil } }
+
+    private func key(_ k: String) {
+        switch k {
+        case "⌫": if !text.isEmpty { text.removeLast() }
+        case ".": if !text.contains(".") { text += text.isEmpty ? "0." : "." }
+        default: if text.count < 7 { text += k }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(title + L(", до %@ %@", fmt(hi, 2), unit)).font(.title3).foregroundStyle(cDim)
+            Text((text.isEmpty ? "—" : text) + " " + unit)
+                .font(.system(size: 56, weight: .semibold, design: .monospaced))
+                .foregroundStyle(text.isEmpty || number != nil ? Color.primary : cBad)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                ForEach(["7", "8", "9", "4", "5", "6", "1", "2", "3", ".", "0", "⌫"], id: \.self) { k in
+                    Button { key(k) } label: {
+                        Text(k).font(.system(size: 34, weight: .medium)).frame(maxWidth: .infinity, minHeight: 72)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(k == "⌫" ? L("Стереть") : k)
+                }
+            }
+            HStack(spacing: 10) {
+                Button { dismiss() } label: { Text("Отмена").font(.title2).frame(maxWidth: .infinity, minHeight: 64) }
+                    .buttonStyle(.bordered)
+                Button {
+                    if let number { apply(number) }
+                    dismiss()
+                } label: { Text("Применить").font(.title2.bold()).frame(maxWidth: .infinity, minHeight: 64) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(number == nil)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: 460)
+        .presentationDetents([.height(640)])
+    }
+}
+
+// ---- plot ----------------------------------------------------------------
+
+struct CSVFile: Transferable {
+    let rows: [Telemetry]
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .commaSeparatedText) { f in
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let text = f.rows.reduce(into: "timestamp,voltage_v,current_a,power_w,mode,vin_v,temp_c,capacity_ah,energy_wh\n") {
+                $0 += String(format: "%@,%.4f,%.4f,%.4f,%@,%.2f,%.1f,%.5f,%.5f\n",
+                             iso.string(from: Date(timeIntervalSince1970: $1.ts / 1000)), $1.v, $1.i, $1.p,
+                             $1.mode ?? "", $1.vin ?? 0, $1.temp ?? 0, $1.ah ?? 0, $1.wh ?? 0)
+            }
+            return Data(text.utf8)
+        }
+        .suggestedFileName("dps150.csv")
+    }
+}
+
+struct PlotView: View {
+    let app: AppState
+    @State private var window = 300.0
+    @State private var frozen: [Telemetry]?   // the snapshot shown while paused
+
+    private static let windows: [(String, Double)] = [
+        ("30 с", 30), ("1 мин", 60), ("5 мин", 300), ("15 мин", 900), ("1 ч", 3600), ("Всё", 0),
+    ]
+
+    // ponytail: decimation with a plain step down to ~600 points — narrow spikes may drop
+    // out of the picture (they are in the CSV). If needed — min/max per bucket.
+    private var points: [Telemetry] {
+        let all = frozen ?? app.client.history
+        guard let last = all.last else { return [] }
+        let slice = window > 0 ? all.drop { $0.ts < last.ts - window * 1000 } : all[...]
+        let step = max(1, slice.count / 600)
+        return stride(from: slice.startIndex, to: slice.endIndex, by: step).map { slice[$0] }
+    }
+
+    private func chart(_ pts: [Telemetry], _ kp: KeyPath<Telemetry, Double>, _ color: Color, _ unit: String) -> some View {
+        // an explicit range: a flat line (output off) would otherwise get no scale at all
+        let ys = pts.map { $0[keyPath: kp] }
+        let lo = ys.min() ?? 0, hi = ys.max() ?? 0, pad = max((hi - lo) * 0.1, 0.05)
+        return Chart(pts, id: \.ts) {
+            LineMark(x: .value("t", Date(timeIntervalSince1970: $0.ts / 1000)), y: .value(unit, $0[keyPath: kp]))
+                .foregroundStyle(color)
+                .lineStyle(StrokeStyle(lineWidth: 2.5))
+        }
+        .chartYScale(domain: (lo - pad)...(hi + pad))
+        .chartYAxisLabel(unit)
+        .accessibilityLabel(unit)
+    }
+
+    var body: some View {
+        let pts = points
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Picker("Окно", selection: $window) {
+                    ForEach(Self.windows, id: \.1) { Text(LocalizedStringKey($0.0)).tag($0.1) }
+                }
+                .pickerStyle(.segmented)
+                Button { frozen = frozen == nil ? app.client.history : nil } label: {
+                    Label(frozen == nil ? "Пауза" : "Дальше", systemImage: frozen == nil ? "pause.fill" : "play.fill")
+                        .frame(minWidth: 110, minHeight: 60)
+                }
+                .buttonStyle(.bordered)
+                ShareLink(item: CSVFile(rows: app.client.history), preview: SharePreview("dps150.csv")) {
+                    Label("CSV", systemImage: "square.and.arrow.up").frame(minWidth: 90, minHeight: 60)
+                }
+                .buttonStyle(.bordered)
+            }
+            if pts.isEmpty {
+                ContentUnavailableView("Нет данных", systemImage: "chart.xyaxis.line")
+            } else {
+                chart(pts, \.v, cV, L("В"))
+                chart(pts, \.i, cI, L("А"))
+                chart(pts, \.p, cP, L("Вт"))
+            }
+        }
+        .padding(16)
+        .background(Color.black)
+    }
+}

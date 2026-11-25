@@ -240,10 +240,16 @@ public final class BridgeServer {
         case .chargeStatus(let msg):
             program = ProgramStatus(state: "running", msg: msg)
             broadcast(.program(program))
-        case .chargeFinished(let msg, let ok):
+        case .chargeFinished(let msg, let ok, let byUser):
             program = ProgramStatus(state: ok ? "done" : "aborted", msg: msg)
             broadcast(.program(program))
-            event(ok ? "info" : "alarm", ok ? "charge_done" : "charge_aborted", msg)
+            if ok {
+                event("info", "charge_done", msg)
+            } else if byUser {
+                event("warn", "charge_stopped", msg)
+            } else {
+                event("alarm", "charge_aborted", msg)
+            }
         }
     }
 
