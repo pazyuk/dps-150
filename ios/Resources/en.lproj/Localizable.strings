@@ -74,3 +74,10 @@
 "Подключить мост к сети" = "Connect the Bridge to the Network";
 "Wi-Fi моста" = "Bridge Wi-Fi";
 "Позже" = "Later";
+"Добавить мост" = "Add a Bridge";
+"Выбор моста" = "Choose the bridge";
+"Отмена" = "Cancel";
+"нет связи" = "offline";
+"нет прибора" = "no device";
+"выход выключен" = "output off";
+"заряд" = "charging";

@@ -83,7 +83,7 @@ public struct Welcome: Codable, Equatable {
     /// The bridge has no network yet (a standalone bridge reached through its own access
     /// point): the client should offer to configure Wi-Fi with the "wifi" command.
     public var setup: Bool?
-    /// Where the bridge will be once it has joined the network, e.g. "dps-bridge.local".
+    /// Where the bridge will be once it has joined the network, e.g. "dps-bridge-a1b2.local".
     public var host: String?
     public init(v: Int, name: String, role: String, setup: Bool? = nil, host: String? = nil) {
         self.v = v; self.name = name; self.role = role; self.setup = setup; self.host = host

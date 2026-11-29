@@ -31,7 +31,7 @@ let cPanel = Color(hex: 0x15171b)
 let cStop = Color(hex: 0xc0392b)
 let cGo = Color(hex: 0x2e7d4f)
 
-/// The saved bridge (address + pairing token) lives in the Keychain.
+/// The saved bridges (pairing links, one per line) live in the Keychain.
 enum Keychain {
     private static let base: [CFString: Any] = [kSecClass: kSecClassGenericPassword,
                                                 kSecAttrService: "dps150.bridge"]
@@ -86,8 +86,19 @@ enum Keychain {
 }
 
 @MainActor @Observable final class AppState {
-    let client = BridgeClient(clientName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
-    private(set) var address: BridgeAddress?
+    /// Paired bridges and their clients (parallel arrays). All of them stay connected, so an
+    /// alarm from a long charge on one bridge is heard while another one is on the screen.
+    private(set) var bridges: [BridgeAddress] = []
+    private(set) var clients: [BridgeClient] = []
+    /// The bridge on the screen: the console, the plot and STOP in the header act on it.
+    var current = UserDefaults.standard.integer(forKey: "current") {
+        didSet { UserDefaults.standard.set(current, forKey: "current") }
+    }
+    /// The pairing screen is up to add one more bridge.
+    var adding = false
+    @ObservationIgnored private let idle = AppState.newClient()   // stands in while nothing is paired
+    var client: BridgeClient { clients.indices.contains(current) ? clients[current] : idle }
+    var address: BridgeAddress? { bridges.indices.contains(current) ? bridges[current] : nil }
     /// Full-screen notice until dismissed: an alarm (red, with a siren) or the end of a charge (green).
     var alarm: (text: String, ok: Bool)?
     var toast: String?
@@ -97,32 +108,64 @@ enum Keychain {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
     init() {
-        client.onEvent = { [weak self] e in
-            if e.level == "alarm" {
-                self?.alarm = (Self.text(e), false)
-                Siren.play()
-            } else if e.code == "charge_done" {
-                self?.alarm = (L("Заряд завершён") + "\n" + e.msg, true)
-            } else {
-                self?.show(Self.text(e))
-            }
-        }
-        // `-bridge dpsbridge://…` on the command line (simulator, UI tests) wins over the saved one
-        if let a = (UserDefaults.standard.string(forKey: "bridge") ?? Keychain.load()).flatMap(BridgeAddress.init(link:)) {
-            address = a
-            client.connect(a)
-        }
+        // `-bridge dpsbridge://…` on the command line (simulator, UI tests) wins over the saved ones
+        let saved = UserDefaults.standard.string(forKey: "bridge") ?? Keychain.load() ?? ""
+        for a in saved.split(whereSeparator: \.isNewline).compactMap({ BridgeAddress(link: String($0)) }) { add(a) }
+        if !bridges.indices.contains(current) { current = 0 }
     }
 
+    private static func newClient() -> BridgeClient {
+        BridgeClient(clientName: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+    }
+
+    private func add(_ a: BridgeAddress) {
+        let c = Self.newClient()
+        c.onEvent = { [weak self, weak c] e in
+            guard let self, let c else { return }
+            // with several bridges every notice says which one it is about
+            let who = bridges.count > 1 ? name(clients.firstIndex { $0 === c } ?? -1) + "\n" : ""
+            if e.level == "alarm" {
+                // ponytail: one notice at a time, a second alarm replaces the first; queue them if that ever hides one
+                alarm = (who + Self.text(e), false)
+                Siren.play()
+            } else if e.code == "charge_done" {
+                alarm = (who + L("Заряд завершён") + "\n" + e.msg, true)
+            } else {
+                show(who + Self.text(e))
+            }
+        }
+        bridges.append(a)
+        clients.append(c)
+        c.connect(a)
+    }
+
+    private func save() { Keychain.save(bridges.isEmpty ? nil : bridges.map(\.link).joined(separator: "\n")) }
+
+    func name(_ i: Int) -> String {
+        guard bridges.indices.contains(i) else { return "" }
+        return bridges[i].name ?? (clients[i].bridgeName.isEmpty ? bridges[i].host : clients[i].bridgeName)
+    }
+
+    /// Adds a bridge and shows it. A known one (same token, or same address) is updated in place:
+    /// scanning its code again or following it to a new address must not make a second copy.
     func pair(_ a: BridgeAddress) {
-        Keychain.save(a.link)
-        address = a
-        client.connect(a)
+        adding = false
+        if let i = bridges.firstIndex(where: { a.token != nil && $0.token == a.token })
+            ?? bridges.firstIndex(where: { $0.host == a.host && $0.port == a.port }) {
+            bridges[i] = a
+            clients[i].connect(a)
+            current = i
+        } else {
+            add(a)
+            current = bridges.count - 1
+        }
+        save()
     }
 
     /// Hands the network to a bridge that asked for it (`client.setup`), then follows it there.
     func setupWifi(ssid: String, pass: String) {
         Task {
+            let client = client, address = address   // the user may switch bridges while this runs
             let host = client.setupHost
             let a = await client.wifi(ssid: ssid, pass: pass)
             guard a.ok else { return show(Self.text(a)) }
@@ -136,9 +179,12 @@ enum Keychain {
     }
 
     func forget() {
-        client.disconnect()
-        Keychain.save(nil)
-        address = nil
+        guard bridges.indices.contains(current) else { return }
+        clients[current].disconnect()
+        bridges.remove(at: current)
+        clients.remove(at: current)
+        current = 0
+        save()
     }
 
     func dismissAlarm() {

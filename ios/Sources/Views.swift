@@ -48,7 +48,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if app.address == nil {
+            if app.address == nil || app.adding {
                 PairView(app: app)
             } else {
                 VStack(spacing: 0) {
@@ -57,6 +57,7 @@ struct RootView: View {
                         ConsoleView(app: app).tabItem { Label("Пульт", systemImage: "dial.medium") }.tag(0)
                         PlotView(app: app).tabItem { Label("График", systemImage: "chart.xyaxis.line") }.tag(1)
                     }
+                    .id(app.current)   // another bridge: drop open keypads and the frozen plot
                 }
                 .background(Color.black)
             }
@@ -96,8 +97,18 @@ struct RootView: View {
                 .font(compact ? .headline : .title2.bold())
                 .lineLimit(2).minimumScaleFactor(0.7)
                 .foregroundStyle(offline ? .white : c.state.connected ? cOK : cV)
-                Text((app.address?.name ?? c.bridgeName) + (!offline && c.role == "view" ? " · " + L("только просмотр") : ""))
-                    .font(.callout).foregroundStyle(offline ? .white : cDim)
+                Menu {
+                    Picker(L("Мост"), selection: Bindable(app).current) {
+                        ForEach(Array(app.clients.enumerated()), id: \.offset) { i, b in Text(app.name(i) + " · " + Self.summary(b)).tag(i) }
+                    }
+                    Button { app.adding = true } label: { Label("Добавить мост", systemImage: "plus") }
+                } label: {
+                    Label(app.name(app.current) + (!offline && c.role == "view" ? " · " + L("только просмотр") : ""),
+                          systemImage: "chevron.up.chevron.down")
+                        .font(.callout).frame(minHeight: 28)
+                }
+                .tint(offline ? .white : cDim)
+                .accessibilityHint(L("Выбор моста"))
             }
             Spacer()
             Button { settings = true } label: {
@@ -116,6 +127,16 @@ struct RootView: View {
         }
         .padding(.horizontal, compact ? 12 : 20).padding(.vertical, compact ? 6 : 10)
         .background(offline ? cBad : Color.black)
+    }
+}
+
+extension RootView {
+    /// One line about a bridge for the switcher: what it is doing right now.
+    static func summary(_ b: BridgeClient) -> String {
+        if b.link != .online { return L("нет связи") }
+        if !b.state.connected { return L("нет прибора") }
+        let now = b.state.output ? "\(fmt(b.tm?.v, 2)) \(L("В")) \(fmt(b.tm?.i, 3)) \(L("А"))" : L("выход выключен")
+        return b.program.state == "running" ? L("заряд") + " " + now : now
     }
 }
 
@@ -151,7 +172,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Мост") {
-                    LabeledContent("Имя", value: app.address?.name ?? app.client.bridgeName)
+                    LabeledContent("Имя", value: app.name(app.current))
                     LabeledContent("Адрес", value: app.address.map { "\($0.host):\($0.port)" } ?? "—")
                     LabeledContent("Доступ", value: app.client.role == "control" ? L("управление") : L("только просмотр"))
                     Button("Забыть мост", role: .destructive) {

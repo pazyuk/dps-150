@@ -68,6 +68,7 @@ struct PairView: View {
             }
             .frame(maxWidth: 520)
             if bad { Text("Это не ссылка моста (dpsbridge://…)").foregroundStyle(cBad) }
+            if app.adding { Button("Отмена") { app.adding = false }.frame(minHeight: 44) }
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

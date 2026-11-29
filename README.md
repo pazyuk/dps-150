@@ -76,7 +76,8 @@ can try everything, including a full charge.
 - **Bridge mode** (Settings → Bridge, experimental): the Mac shares the device on the
   local network so that the iPad and iPhone app in `ios/` can show and control it — large readouts,
   output and emergency STOP, setpoints, presets, plot. Pair by scanning the QR code;
-  unpaired clients can only watch. All automation and safety stops stay on the Mac.
+  unpaired clients can only watch. The app can be paired with several bridges and stays
+  connected to all of them: switch in the header, alarms arrive from every one. All automation and safety stops stay on the Mac.
   Soft limits set there cannot be exceeded by any client or by a charge.
 
 ## ⚠ Safety
