@@ -4,3 +4,9 @@ dist/
 # local notes
 CLAUDE.md
 docs/RELEASING.md
+# hardware work and plans: not public yet
+hardware/
+docs/STATE.md
+docs/DECISIONS.md
+docs/QUESTIONS.md
+docs/SPEC_BRIDGE_IPAD.md
