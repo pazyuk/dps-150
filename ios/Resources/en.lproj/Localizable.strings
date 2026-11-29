@@ -81,3 +81,4 @@
 "нет прибора" = "no device";
 "выход выключен" = "output off";
 "заряд" = "charging";
+"Ещё уведомлений: %d" = "More notices: %d";

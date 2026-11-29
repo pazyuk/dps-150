@@ -71,7 +71,11 @@ struct RootView: View {
         }
         .animation(.default, value: app.toast)
         .overlay {
-            if let a = app.alarm { AlarmView(text: a.text, ok: a.ok) { app.dismissAlarm() } }
+            if let a = app.alarm {
+                AlarmView(text: a.text + (app.alarms.count > 1 ? "\n" + L("Ещё уведомлений: %d", app.alarms.count - 1) : ""),
+                          ok: a.ok) { app.dismissAlarm() }
+                    .id(app.alarms.count)   // a fresh view for the next notice
+            }
         }
         .sheet(isPresented: $settings) { SettingsView(app: app) }
         .sheet(isPresented: Binding(

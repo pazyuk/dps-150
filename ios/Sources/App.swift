@@ -99,8 +99,10 @@ enum Keychain {
     @ObservationIgnored private let idle = AppState.newClient()   // stands in while nothing is paired
     var client: BridgeClient { clients.indices.contains(current) ? clients[current] : idle }
     var address: BridgeAddress? { bridges.indices.contains(current) ? bridges[current] : nil }
-    /// Full-screen notice until dismissed: an alarm (red, with a siren) or the end of a charge (green).
-    var alarm: (text: String, ok: Bool)?
+    /// Full-screen notices: an alarm (red, with a siren) or the end of a charge (green). Each one
+    /// stays until dismissed; the next in line shows up right after.
+    private(set) var alarms: [(text: String, ok: Bool)] = []
+    var alarm: (text: String, ok: Bool)? { alarms.first }
     var toast: String?
     var keepAwake = UserDefaults.standard.object(forKey: "keepAwake") as? Bool ?? true {
         didSet { UserDefaults.standard.set(keepAwake, forKey: "keepAwake") }
@@ -125,11 +127,10 @@ enum Keychain {
             // with several bridges every notice says which one it is about
             let who = bridges.count > 1 ? name(clients.firstIndex { $0 === c } ?? -1) + "\n" : ""
             if e.level == "alarm" {
-                // ponytail: one notice at a time, a second alarm replaces the first; queue them if that ever hides one
-                alarm = (who + Self.text(e), false)
+                alarms.append((who + Self.text(e), false))
                 Siren.play()
             } else if e.code == "charge_done" {
-                alarm = (who + L("Заряд завершён") + "\n" + e.msg, true)
+                alarms.append((who + L("Заряд завершён") + "\n" + e.msg, true))
             } else {
                 show(who + Self.text(e))
             }
@@ -195,8 +196,9 @@ enum Keychain {
     }
 
     func dismissAlarm() {
-        alarm = nil
+        if !alarms.isEmpty { alarms.removeFirst() }
         Siren.stop()
+        if alarm?.ok == false { Siren.play() }   // the next one is an alarm too: sound it again
     }
 
     /// Runs a command; a refusal is shown as a toast.
