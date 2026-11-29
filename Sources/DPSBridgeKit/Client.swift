@@ -10,6 +10,9 @@ import Observation
     public private(set) var link = Link.offline
     public private(set) var role = "view"
     public private(set) var bridgeName = ""
+    /// The bridge asks for Wi-Fi settings (see `Welcome.setup`); `setupHost` — where it will be afterwards.
+    public private(set) var setup = false
+    public private(set) var setupHost: String?
     public private(set) var state = BridgeState()
     public private(set) var tm: Telemetry?
     public private(set) var history: [Telemetry] = []
@@ -93,6 +96,8 @@ import Observation
         case .welcome(let w):
             role = w.role
             bridgeName = w.name
+            setup = w.setup ?? false
+            setupHost = w.host
             link = .online
         case .state(let s):
             state = s
@@ -168,4 +173,9 @@ import Observation
     }
 
     @discardableResult public func stopProgram() async -> Ack { await send(.cmd("program.stop")) }
+
+    /// Standalone bridges only: saves the network and restarts the bridge into it.
+    @discardableResult public func wifi(ssid: String, pass: String) async -> Ack {
+        await send(.cmd("wifi") { $0.ssid = ssid; $0.pass = pass })
+    }
 }

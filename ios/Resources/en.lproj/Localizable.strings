@@ -67,3 +67,10 @@
 "Записать текущие уставки: %@ В / %@ А" = "Save the current setpoints: %@ V / %@ A";
 "Изменить напряжение…" = "Change Voltage…";
 "Изменить ток…" = "Change Current…";
+"Мост перезагружается и подключается к сети" = "The bridge is restarting and joining the network";
+"Имя сети" = "Network name";
+"Пароль" = "Password";
+"Мост ещё не в вашей сети Wi-Fi. Он сохранит её, перезагрузится и подключится; приложение найдёт его само, когда телефон вернётся в эту же сеть." = "The bridge is not on your Wi-Fi network yet. It will save it, restart and join; the app will find it by itself once the phone is back on the same network.";
+"Подключить мост к сети" = "Connect the Bridge to the Network";
+"Wi-Fi моста" = "Bridge Wi-Fi";
+"Позже" = "Later";

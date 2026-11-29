@@ -80,8 +80,13 @@ public struct Welcome: Codable, Equatable {
     public var v: Int
     public var name: String            // of the bridge
     public var role: String            // control / view
-    public init(v: Int, name: String, role: String) {
-        self.v = v; self.name = name; self.role = role
+    /// The bridge has no network yet (a standalone bridge reached through its own access
+    /// point): the client should offer to configure Wi-Fi with the "wifi" command.
+    public var setup: Bool?
+    /// Where the bridge will be once it has joined the network, e.g. "dps-bridge.local".
+    public var host: String?
+    public init(v: Int, name: String, role: String, setup: Bool? = nil, host: String? = nil) {
+        self.v = v; self.name = name; self.role = role; self.setup = setup; self.host = host
     }
 }
 
@@ -198,6 +203,8 @@ public struct ClientMsg: Codable, Equatable {
     public var brightness: Int?
     public var volume: Int?
     public var program: Program?
+    public var ssid: String?           // wifi
+    public var pass: String?
 
     public init(t: String) { self.t = t }
 

@@ -130,6 +130,16 @@ import XCTest
         ack = await a.set(v: 3.3)
     }
 
+    /// A bridge that lives on a computer has nothing to set up. Never run against a real
+    /// standalone bridge: there "wifi" would reconfigure it.
+    func testNoWifiSetupOnAComputer() async throws {
+        guard server != nil else { return }
+        let c = try await client()
+        XCTAssertFalse(c.setup)
+        let ack = await c.wifi(ssid: "x", pass: "y")
+        XCTAssertEqual(ack.err, "unknown_op")
+    }
+
     func testChargeProgram() async throws {
         let c = try await client()
         var events: [String] = []

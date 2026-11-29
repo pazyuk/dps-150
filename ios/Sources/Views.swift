@@ -7,9 +7,38 @@ import Charts
 import DPSBridgeKit
 import SwiftUI
 
+/// A standalone bridge reached through its own access point asks for the home network.
+struct WifiSetupView: View {
+    let app: AppState
+    @State private var ssid = ""
+    @State private var pass = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Имя сети", text: $ssid).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("Пароль", text: $pass)
+                } footer: {
+                    Text("Мост ещё не в вашей сети Wi-Fi. Он сохранит её, перезагрузится и подключится; приложение найдёт его само, когда телефон вернётся в эту же сеть.")
+                }
+                Button("Подключить мост к сети") {
+                    app.setupWifi(ssid: ssid.trimmingCharacters(in: .whitespaces), pass: pass)
+                    dismiss()
+                }
+                .disabled(ssid.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .navigationTitle("Wi-Fi моста")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Позже") { dismiss() } } }
+        }
+    }
+}
+
 struct RootView: View {
     let app: AppState
     @State private var settings = false
+    @State private var wifiLater = false   // "not now" for this bridge
     @AppStorage("tab") private var tab = 0
     @Environment(\.horizontalSizeClass) private var hsc
     @Environment(\.verticalSizeClass) private var vsc
@@ -44,6 +73,10 @@ struct RootView: View {
             if let a = app.alarm { AlarmView(text: a.text, ok: a.ok) { app.dismissAlarm() } }
         }
         .sheet(isPresented: $settings) { SettingsView(app: app) }
+        .sheet(isPresented: Binding(
+            get: { c.link == .online && c.setup && c.role == "control" && !wifiLater },
+            set: { if !$0 { wifiLater = true } })) { WifiSetupView(app: app) }
+        .onChange(of: app.address) { wifiLater = false }
     }
 
     /// Link status on the left; the emergency STOP always in the same corner, on every screen.

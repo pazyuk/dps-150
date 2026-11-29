@@ -37,6 +37,9 @@ targets:
         NSCameraUsageDescription: Scans the pairing QR code shown by the bridge.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true   # ws:// on the LAN, no TLS
+        CFBundleURLTypes:   # a tap on the pairing link (the bridge setup page) opens the app
+          - CFBundleURLName: ge.dps150.bridge
+            CFBundleURLSchemes: [dpsbridge]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

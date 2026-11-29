@@ -120,6 +120,21 @@ enum Keychain {
         client.connect(a)
     }
 
+    /// Hands the network to a bridge that asked for it (`client.setup`), then follows it there.
+    func setupWifi(ssid: String, pass: String) {
+        Task {
+            let host = client.setupHost
+            let a = await client.wifi(ssid: ssid, pass: pass)
+            guard a.ok else { return show(Self.text(a)) }
+            show(L("Мост перезагружается и подключается к сети"))
+            // The bridge leaves its access point; the client keeps knocking at the new address.
+            if let host, var next = address {
+                next.host = host
+                pair(next)
+            }
+        }
+    }
+
     func forget() {
         client.disconnect()
         Keychain.save(nil)
@@ -177,6 +192,9 @@ enum Keychain {
         WindowGroup {
             RootView(app: app)
                 .preferredColorScheme(.dark)
+                .onOpenURL { url in
+                    if let a = BridgeAddress(link: url.absoluteString) { app.pair(a) }
+                }
                 .onChange(of: app.client.link == .online && app.keepAwake, initial: true) { _, on in
                     UIApplication.shared.isIdleTimerDisabled = on   // the stand-by display must not go dark
                 }

@@ -33,6 +33,10 @@ BRIDGE_URL='dpsbridge://host:8150?token=…' swift test --filter BridgeTests   #
 ← {"t":"program", …}
 ```
 
+У автономного моста (ESP32) в `welcome` могут быть ещё два поля: `"setup":true` — мост не в сети
+(клиент дошёл до него через его собственную точку доступа) и ждёт настроек Wi-Fi командой `wifi`;
+`"host":"dps-bridge.local"` — адрес, по которому мост будет доступен после настройки.
+
 Роль `control` — у клиента с верным токеном; без токена `view`: всё видит, на любую
 команду получает `forbidden`. До `hello` мост ничего не шлёт и команды не принимает.
 
@@ -123,6 +127,7 @@ BRIDGE_URL='dpsbridge://host:8150?token=…' swift test --filter BridgeTests   #
 | `device` | `brightness?`, `volume?` | экран и звук прибора |
 | `program.start` | `program` | запустить заряд |
 | `program.stop` | — | остановить заряд |
+| `wifi` | `ssid`, `pass?` | только автономный мост: сохранить сеть Wi-Fi и перезагрузиться в неё. Во время заряда — `program_running`. Мост на Mac отвечает `unknown_op` |
 
 Несколько клиентов одновременно — норма: «последний победил», все видят результат в `state`.
 
