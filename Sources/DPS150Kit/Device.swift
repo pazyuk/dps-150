@@ -76,7 +76,9 @@ public final class Device {
         self.onError = onError
 
         DispatchQueue.global().async(group: reader) { [self] in readLoop() }
-        send(frameSession(true))
+        // Experiment: an open session locks the device's screen and buttons. DPS_NO_SESSION=1
+        // skips it to see whether the device still answers GET/SET (then only the 2 s poll updates).
+        if ProcessInfo.processInfo.environment["DPS_NO_SESSION"] == nil { send(frameSession(true)) }
         send(frameBaud())
         for reg in [Reg.modelName, Reg.hardwareVersion, Reg.firmwareVersion] { send(frameGet(reg)) }
         refresh()
