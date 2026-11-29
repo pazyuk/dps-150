@@ -8,6 +8,8 @@ let package = Package(
     products: [
         // what the iPad/iPhone app links: API models and the client, no serial code
         .library(name: "DPSBridgeKit", targets: ["DPSBridgeKit"]),
+        // protocol, engine and the device emulator, for tools built outside this package
+        .library(name: "DPS150Kit", targets: ["DPS150Kit"]),
     ],
     targets: [
         .target(name: "DPSBridgeKit"),
