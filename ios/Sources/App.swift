@@ -178,6 +178,13 @@ enum Keychain {
         }
     }
 
+    /// The user's own name for the bridge on the screen; empty — back to the name the bridge reports.
+    func rename(_ s: String) {
+        guard bridges.indices.contains(current) else { return }
+        bridges[current].name = s.trimmingCharacters(in: .whitespaces).isEmpty ? nil : s   // typed live: keep inner spaces
+        save()
+    }
+
     func forget() {
         guard bridges.indices.contains(current) else { return }
         clients[current].disconnect()

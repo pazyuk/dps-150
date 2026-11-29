@@ -172,7 +172,11 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Мост") {
-                    LabeledContent("Имя", value: app.name(app.current))
+                    LabeledContent("Имя") {
+                        TextField(app.client.bridgeName.isEmpty ? L("Имя") : app.client.bridgeName,
+                                  text: Binding(get: { app.address?.name ?? "" }, set: { app.rename($0) }))
+                            .multilineTextAlignment(.trailing)
+                    }
                     LabeledContent("Адрес", value: app.address.map { "\($0.host):\($0.port)" } ?? "—")
                     LabeledContent("Доступ", value: app.client.role == "control" ? L("управление") : L("только просмотр"))
                     Button("Забыть мост", role: .destructive) {
