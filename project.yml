@@ -26,7 +26,7 @@ settings:
     DEVELOPMENT_TEAM: C9KF3Z4D84
     # Defaults for a local build. A release tagged vX.Y.Z overrides the version
     # on the xcodebuild line, and the build number is the commit count.
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.0.1"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   DPS150Control:
