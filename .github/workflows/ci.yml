@@ -1,14 +1,15 @@
 name: CI
 
-# Tests and a build of both variants of the app, on every push and pull
-# request. A release is release.yml's.
+# Tests and a build of both variants of the app, on every branch and pull
+# request. Not on master: a push there is a release (release.yml), which runs
+# the tests itself, and running both is the same work twice on one runner.
 #
 # The check itself is the one every app in the organisation uses
 # (xdevapp/release); this file says which app, and what in its bundle is worth
 # looking at.
 on:
   push:
-    branches: ['**']   # tags are built by release.yml
+    branches-ignore: [master]
   pull_request:
 
 permissions:

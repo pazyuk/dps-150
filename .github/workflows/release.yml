@@ -1,7 +1,14 @@
 name: Release
 
-# Tag vX.Y.Z → a Developer ID signed, notarized build in GitHub Releases, and
-# the sandboxed build in App Store Connect.
+# A push to master that changes the app is a release: a Developer ID signed,
+# notarized build in GitHub Releases, and the sandboxed build in App Store
+# Connect. The version is the last one with its patch raised by one, and the
+# tag is created by the release — nobody places it by hand. To start a minor
+# or major version, write it as MARKETING_VERSION in project.yml.
+#
+# So master holds what has shipped: work that is not ready stays on a branch,
+# where ci.yml checks it. The button below builds the same thing and leaves
+# the GitHub half as a draft.
 #
 # The process itself is not here. It is the one every app in the organisation
 # uses and lives in xdevapp/release; this file is the lines that say which app.
@@ -9,6 +16,17 @@ name: Release
 # what they are and where they come from.
 on:
   push:
+    branches: [master]
+    # Only what the bundle is built from. A README, a test or a workflow
+    # cannot change it, and a push of one must not hand users an update that
+    # is the previous build with a new number.
+    paths:
+      - "Sources/**"
+      - "Resources/**"
+      - "App/**"
+      - "project.yml"
+      - "Package.swift"
+    # A tag still works, for deciding the version by hand: it is the version.
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
 
@@ -28,6 +46,7 @@ jobs:
       platform: macos
       run-tests: true
       channels: github testflight
+      auto-version: true
       # The store build is its own configuration in project.yml: sandboxed,
       # and with the updater off, because the store does the updating.
       testflight-configuration: AppStore
