@@ -70,7 +70,7 @@ targets:
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Manual
         ENABLE_HARDENED_RUNTIME: YES
-        DPS_UPDATE_REPO: pazyuk/dps-150
+        DPS_UPDATE_REPO: xdevapp/dps-150
       configs:
         Debug:
           ENABLE_HARDENED_RUNTIME: NO
