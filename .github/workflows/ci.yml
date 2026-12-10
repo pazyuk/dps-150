@@ -35,7 +35,7 @@ jobs:
         test -f "$app/Contents/Resources/en.lproj/Localizable.strings"
         test -f "$app/Contents/Resources/AppIcon.icns"
         plist="$app/Contents/Info.plist"
-        /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist" | grep -qx ge.dps150.control
+        /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist" | grep -qx dps150.control
         /usr/libexec/PlistBuddy -c 'Print :DPSUpdateRepo' "$plist" | grep -q /
         codesign --verify --strict --verbose=2 "$app"
         # Not sandboxed: this build talks to GitHub and replaces itself. An

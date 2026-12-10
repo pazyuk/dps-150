@@ -63,7 +63,12 @@ targets:
         DPSUpdateRepo: $(DPS_UPDATE_REPO)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ge.dps150.control
+        # The identifier the app is registered under in App Store Connect, and
+        # the one release 1.0.0 was signed with — the old workflow took it from
+        # the repository variable BUNDLE_ID rather than from the script's
+        # default, ge.dps150.control. It must not change: a copy already
+        # installed accepts an update only if it is signed as this same app.
+        PRODUCT_BUNDLE_IDENTIFIER: dps150.control
         # The name users see, and the name of the .app and its executable —
         # unchanged, because the updater in builds already installed replaces
         # the bundle in place and checks its signature against this identity.
