@@ -26,6 +26,7 @@ jobs:
     with:
       scheme: DPS150Control
       platform: macos
+      run-tests: true
       channels: github testflight
       # The store build is its own configuration in project.yml: sandboxed,
       # and with the updater off, because the store does the updating.
