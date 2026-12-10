@@ -58,8 +58,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 }
 
+/// Release 1.0.0 from GitHub was "ge.dps150.control"; from 1.0.1 every build is
+/// "dps150.control", so its settings live in another domain and a user coming
+/// from 1.0.0 would find the app reset. Once, on the first launch, what the old
+/// build saved is copied over — only keys this build has no value for yet.
+/// In the App Store sandbox the old domain cannot be read and there is nothing
+/// to copy: the store build has always had this identifier.
+func adoptSettingsOfOldIdentifier() {
+    let d = UserDefaults.standard
+    let done = "adoptedSettingsOf1.0.0"
+    guard !d.bool(forKey: done) else { return }
+    if let old = d.persistentDomain(forName: "ge.dps150.control") {
+        for (key, value) in old where d.object(forKey: key) == nil {
+            d.set(value, forKey: key)
+        }
+    }
+    d.set(true, forKey: done)
+}
+
 @main struct DPS150App: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+
+    // Before anything reads a setting: AppModel.shared is created on first use,
+    // which is in `body`, and it reads its settings as it is created.
+    init() { adoptSettingsOfOldIdentifier() }
 
     var body: some Scene {
         Window(appName, id: "main") {
