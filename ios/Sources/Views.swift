@@ -101,6 +101,10 @@ struct RootView: View {
                 .font(compact ? .headline : .title2.bold())
                 .lineLimit(2).minimumScaleFactor(0.7)
                 .foregroundStyle(offline ? .white : c.state.connected ? cOK : cV)
+                if offline, let why = app.linkError {
+                    // the system's own words for why: selectable, to be copied into a report
+                    Text(why).font(.caption).foregroundStyle(.white).lineLimit(3).textSelection(.enabled)
+                }
                 Menu {
                     Picker(L("Мост"), selection: Bindable(app).current) {
                         ForEach(Array(app.clients.enumerated()), id: \.offset) { i, b in Text(app.name(i) + " · " + Self.summary(b)).tag(i) }
@@ -131,6 +135,15 @@ struct RootView: View {
         }
         .padding(.horizontal, compact ? 12 : 20).padding(.vertical, compact ? 6 : 10)
         .background(offline ? cBad : Color.black)
+        // While there is no link, ask every few seconds why; the task restarts when the
+        // bridge on the screen or the link changes, and a link clears the reason.
+        .task(id: "\(app.current) \(offline)") {
+            while !Task.isCancelled {
+                await app.probeLink()
+                if !offline { return }
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
     }
 }
 

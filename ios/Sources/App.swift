@@ -108,12 +108,37 @@ enum Keychain {
         didSet { UserDefaults.standard.set(keepAwake, forKey: "keepAwake") }
     }
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+    /// Why there is no link, in the system's own words. The client only retries and keeps no
+    /// error, so "no link" on the screen cannot tell a name that was not found from a network
+    /// closed to the app or a bridge that is not there. One attempt of our own is made for the
+    /// bridge on the screen, and what it failed with is shown under the status.
+    private(set) var linkError: String?
 
     init() {
         // `-bridge dpsbridge://…` on the command line (simulator, UI tests) wins over the saved ones
         let saved = UserDefaults.standard.string(forKey: "bridge") ?? Keychain.load() ?? ""
         for a in saved.split(whereSeparator: \.isNewline).compactMap({ BridgeAddress(link: String($0)) }) { add(a) }
         if !bridges.indices.contains(current) { current = 0 }
+    }
+
+    /// One plain connection to the bridge on the screen, to learn why the client cannot make its own.
+    func probeLink() async {
+        guard client.link != .online, let a = address, let url = a.wsURL else {
+            linkError = nil
+            return
+        }
+        let ws = URLSession.shared.webSocketTask(with: url)
+        ws.resume()
+        defer { ws.cancel(with: .goingAway, reason: nil) }
+        do {
+            // a hello without a token: the bridge answers it with a welcome, as a viewer
+            try await ws.send(.string(#"{"t":"hello","client":"probe"}"#))
+            _ = try await ws.receive()
+            linkError = nil   // the bridge answers: the client's next attempt gets through
+        } catch {
+            let e = error as NSError
+            linkError = "\(a.host):\(a.port) — \(e.localizedDescription) (\(e.domain) \(e.code))"
+        }
     }
 
     private static func newClient() -> BridgeClient {
