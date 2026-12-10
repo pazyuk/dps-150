@@ -63,12 +63,12 @@ targets:
         DPSUpdateRepo: $(DPS_UPDATE_REPO)
     settings:
       base:
-        # The identifier the app is registered under in App Store Connect, and
-        # the one release 1.0.0 was signed with — the old workflow took it from
-        # the repository variable BUNDLE_ID rather than from the script's
-        # default, ge.dps150.control. It must not change: a copy already
-        # installed accepts an update only if it is signed as this same app.
-        PRODUCT_BUNDLE_IDENTIFIER: dps150.control
+        # Two identifiers, and both are fixed by what has already shipped.
+        # This one is the GitHub build's: release 1.0.0 went out as
+        # ge.dps150.control, and a copy already installed accepts an update
+        # only if it is signed as that same app. The store build's is set in
+        # the AppStore configuration below.
+        PRODUCT_BUNDLE_IDENTIFIER: ge.dps150.control
         # The name users see, and the name of the .app and its executable —
         # unchanged, because the updater in builds already installed replaces
         # the bundle in place and checks its signature against this identity.
@@ -85,6 +85,11 @@ targets:
         Debug:
           ENABLE_HARDENED_RUNTIME: NO
         AppStore:
+          # What the app is registered under in App Store Connect, where it
+          # shares one record with the iOS app (ios/project.yml). The old
+          # workflow took it from the repository variable BUNDLE_ID for the
+          # store build only.
+          PRODUCT_BUNDLE_IDENTIFIER: dps150.control
           ENABLE_APP_SANDBOX: YES
           CODE_SIGN_ENTITLEMENTS: App/AppStore.entitlements
           DPS_UPDATE_REPO: ""
