@@ -1,30 +1,56 @@
 name: CI
 
+# Tests and a build of both variants of the app, on every push and pull
+# request. A release is release.yml's.
+#
+# The check itself is the one every app in the organisation uses
+# (xdevapp/release); this file says which app, and what in its bundle is worth
+# looking at.
 on:
   push:
-    branches: [main, master]
+    branches: ['**']   # tags are built by release.yml
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build
-        run: swift build
-      - name: Test
-        run: swift test
-      - name: Build sandboxed app (as for the App Store, ad-hoc signed)
-        run: SANDBOX=1 ./build_app.sh
-      - name: Build app
-        run: ./build_app.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: DPS-150-Control
-          path: dist/
-          retention-days: 14
+  check:
+    uses: xdevapp/release/.github/workflows/check-app.yml@v1
+    with:
+      scheme: DPS150Control
+      platform: macos
+      # Release is the GitHub build, AppStore the sandboxed one.
+      configurations: Release AppStore
+      check-command: |
+        app="build/Build/Products/Release/DPS-150 Control.app"
+        # What build_app.sh used to put into the bundle by hand: check that
+        # the Xcode project puts the same things there.
+        test -x "$app/Contents/MacOS/DPS-150 Control"
+        test -f "$app/Contents/Resources/ru.lproj/Localizable.strings"
+        test -f "$app/Contents/Resources/en.lproj/Localizable.strings"
+        test -f "$app/Contents/Resources/AppIcon.icns"
+        plist="$app/Contents/Info.plist"
+        /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist" | grep -qx ge.dps150.control
+        /usr/libexec/PlistBuddy -c 'Print :DPSUpdateRepo' "$plist" | grep -q /
+        codesign --verify --strict --verbose=2 "$app"
+        # Not sandboxed: this build talks to GitHub and replaces itself. An
+        # `if`, not a `!`: a negated command switches `set -e` off for itself,
+        # so a line written that way can never fail the step.
+        if codesign -d --entitlements - "$app" 2>/dev/null | grep -q app-sandbox; then
+          echo "the GitHub build is sandboxed" >&2
+          exit 1
+        fi
+        store="build/Build/Products/AppStore/DPS-150 Control.app"
+        codesign --verify --strict --verbose=2 "$store"
+        codesign -d --entitlements - "$store" 2>/dev/null | grep -q app-sandbox
+        codesign -d --entitlements - "$store" 2>/dev/null | grep -q device.serial
+        # The updater is off in the store build: the key is there and empty.
+        if /usr/libexec/PlistBuddy -c 'Print :DPSUpdateRepo' "$store/Contents/Info.plist" | grep -q .; then
+          echo "the store build has an update repository" >&2
+          exit 1
+        fi

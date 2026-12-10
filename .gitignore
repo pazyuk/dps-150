@@ -10,3 +10,10 @@ docs/STATE.md
 docs/DECISIONS.md
 docs/QUESTIONS.md
 docs/SPEC_BRIDGE_IPAD.md
+build/
+build-*/
+*.xcodeproj
+App/Info.plist
+.swiftpm/
+DerivedData/
+xcuserdata/

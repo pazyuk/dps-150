@@ -105,20 +105,20 @@ SwiftUI, без сторонних зависимостей, macOS 14+. Инте
 
 ## Сборка из исходников
 
-Нужны macOS 14+ и Xcode или Command Line Tools.
+Нужны macOS 14+ и Xcode; для сборки `.app` — ещё [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
 swift run DPS150Control --demo   # с эмулятором
 swift run DPS150Control          # с реальным прибором
 swift test                       # ~1 мин: протокол, клиент, заряд, движок и мост против эмулятора
-./build_app.sh --install         # dist/DPS-150 Control.app → /Applications
+make install                     # собирает DPS-150 Control.app → /Applications
 cd ios && xcodegen && open DPS150Remote.xcodeproj   # приложение для iPad и iPhone (нужен XcodeGen)
 ```
 
 `swift run` всегда показывает русский интерфейс; переводы работают только в
 собранном `.app`.
 
-`SANDBOX=1 ./build_app.sh` собирает такую же сборку в песочнице, какая уходит в
+`make appstore` собирает такую же сборку в песочнице, какая уходит в
 App Store, — удобно проверить, что в песочнице всё работает.
 
 ## Структура
