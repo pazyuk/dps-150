@@ -1,0 +1,52 @@
+name: Release iOS app
+
+# DPS-150 Remote, the iPad and iPhone client of the bridge, goes to TestFlight
+# on a push to master that changes it. The Mac app is release.yml's, and is
+# released by a tag.
+#
+# The process itself is not here. It is the one every app in the organisation
+# uses and lives in xdevapp/release; this file is the lines that say which app.
+#
+# Neither this file nor the shared process is in the path list: a change to
+# either is exercised by the button below rather than by archiving on every
+# edit.
+on:
+  push:
+    branches: [master]
+    # Only what the bundle is built from: the app's own sources, and the part
+    # of the package it links.
+    paths:
+      - "ios/Sources/**"
+      - "ios/Resources/**"
+      - "ios/project.yml"
+      - "Sources/DPSBridgeKit/**"
+  workflow_dispatch:
+    inputs:
+      require_upload:
+        description: "Fail if the App Store Connect secrets are missing, instead of building only"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# The build number is the commit count, and App Store Connect never accepts one
+# twice. Two runs racing would try the same number.
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: xdevapp/release/.github/workflows/release-app.yml@v1
+    with:
+      scheme: DPS150Remote
+      app-dir: ios
+      # The button's answer when there is a button, and true when there is
+      # not: `inputs` is empty on a push, and an empty string is not the
+      # boolean the shared workflow asks for.
+      require-upload: ${{ github.event_name != 'workflow_dispatch' || inputs.require_upload }}
+      # The app has no tests of its own; what it links is tested by the
+      # package's, in ci.yml.
+      run-tests: false
+    secrets: inherit

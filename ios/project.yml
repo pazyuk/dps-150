@@ -27,10 +27,19 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Automatic
+        # The paid team: what the release process signs with, and reads from here.
+        DEVELOPMENT_TEAM: C9KF3Z4D84
+        # The Mac app's icon, squared off: iOS rounds the corners itself and
+        # refuses an icon with transparency.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Info.plist
       properties:
         CFBundleDisplayName: DPS-150
+        # Without these two the build settings never reach the bundle: every
+        # build says 1.0 (1), and App Store Connect accepts a build number once.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [en, ru]
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Connects to the DPS-150 bridge on your network to show and control the power supply.
