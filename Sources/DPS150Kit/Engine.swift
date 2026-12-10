@@ -89,6 +89,7 @@ public final class Engine {
     private var subs: [(DispatchQueue, (Event) -> Void)] = []
     private var dev: Device?
     private var fake: FakeDPS150?
+    private var serial: String?   // USB serial number of the connected unit, see deviceSerial
     private var gen = 0          // filters out frames from a previous connection
     private var state = DeviceState()
     private var activity: NSObjectProtocol?
@@ -126,6 +127,10 @@ public final class Engine {
 
     public var snapshot: DeviceState { q.sync { state } }
     public var isConnected: Bool { q.sync { dev != nil } }
+    /// The USB serial number of the connected unit: what tells one DPS-150 from another, and
+    /// what its pairing secret is made from. nil when nothing is connected, and for a device
+    /// that reports none (the emulator, a port that is not USB).
+    public var deviceSerial: String? { q.sync { serial } }
     public var isCharging: Bool { q.sync { charger.active } }
 
     // ---- connection ----------------------------------------------------------
@@ -137,16 +142,19 @@ public final class Engine {
             close()
             let cb = callbacks()
             dev = try Device(port: port, onFrame: cb.frame, onError: cb.error)
+            serial = usbSerialNumber(ofPort: port)
             emit(.opened(demo: false))
         }
     }
 
     /// The engine takes ownership of the emulator and closes it on disconnect.
-    public func connect(emulator: FakeDPS150) {
+    /// `serial` stands in for the USB serial number the emulator does not have (tests).
+    public func connect(emulator: FakeDPS150, serial: String? = nil) {
         q.sync {
             close()
             let cb = callbacks()
             fake = emulator
+            self.serial = serial
             dev = Device(fd: emulator.clientFD, onFrame: cb.frame, onError: cb.error)
             emit(.opened(demo: true))
         }
@@ -174,6 +182,7 @@ public final class Engine {
         self.dev = nil
         fake?.close()
         fake = nil
+        serial = nil
         state = DeviceState()
         emit(.closed)
     }

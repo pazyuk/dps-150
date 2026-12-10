@@ -12,6 +12,9 @@ public final class BridgeServer {
         public var port: UInt16?
         public var clients = 0
         public var error: String?
+        /// The pairing secret is the connected (or last connected) unit's own, not this
+        /// bridge's: a client paired through another bridge of the same unit is paired here.
+        public var deviceBound = false
         public init(running: Bool = false, port: UInt16? = nil, clients: Int = 0, error: String? = nil) {
             self.running = running; self.port = port; self.clients = clients; self.error = error
         }
@@ -25,7 +28,17 @@ public final class BridgeServer {
     /// Called on the main queue.
     public var onStatus: (Status) -> Void = { _ in }
     /// Pairing secret: a client that knows it gets the "control" role, the rest only watch.
-    public let token: String
+    ///
+    /// It belongs to the power supply, not to the bridge: it is made from the unit's USB
+    /// serial number (`Pairing.token`), so every bridge the unit is plugged into hands out
+    /// the same one, and a client is paired once per unit. It is kept after the unit is
+    /// unplugged, so that the code on the screen and the clients already paired stay valid.
+    /// Until a unit with a serial number has been seen, and for the emulator, it is a random
+    /// secret of this bridge's own, as it was for every bridge before 1.0.3.
+    public var token: String { tokenLock.withLock { _token } }
+    private let tokenLock = NSLock()   // read on the main queue for the QR code, written on `q`
+    private var _token: String
+    private let defaults: UserDefaults
 
     private final class Peer {
         let c: NWConnection
@@ -52,13 +65,19 @@ public final class BridgeServer {
 
     public init(engine: Engine, defaults: UserDefaults = .standard) {
         self.engine = engine
+        self.defaults = defaults
+        let own: String
         if let t = defaults.string(forKey: "bridgeToken") {
-            token = t
+            own = t
         } else {
             // SystemRandomNumberGenerator is cryptographically secure on Apple platforms
-            token = (0..<2).map { _ in String(UInt64.random(in: .min ... .max), radix: 16) }.joined()
-            defaults.set(token, forKey: "bridgeToken")
+            own = (0..<2).map { _ in String(UInt64.random(in: .min ... .max), radix: 16) }.joined()
+            defaults.set(own, forKey: "bridgeToken")
         }
+        let remembered = defaults.string(forKey: "bridgeDeviceToken")
+        _token = remembered ?? own
+        status.deviceBound = remembered != nil
+        if let serial = engine.deviceSerial { adopt(serial: serial) }
         connected = engine.isConnected
         dev = engine.snapshot
         sent = makeState()
@@ -199,6 +218,15 @@ public final class BridgeServer {
         return s
     }
 
+    /// Takes the connected unit's secret for this bridge's. Clients that said hello before
+    /// keep the role they were given; the code on the screen changes, hence the new status.
+    private func adopt(serial: String) {
+        let t = Pairing.token(serial: serial)
+        defaults.set(t, forKey: "bridgeDeviceToken")
+        tokenLock.withLock { _token = t }
+        status.deviceBound = true   // assigned even when already true: the subscriber redraws the code
+    }
+
     private func pushState() {
         let s = makeState()
         guard s != sent else { return }
@@ -214,6 +242,7 @@ public final class BridgeServer {
         switch e {
         case .opened:
             connected = true
+            if let serial = engine.deviceSerial { adopt(serial: serial) }
             pushState()
         case .closed:
             connected = false

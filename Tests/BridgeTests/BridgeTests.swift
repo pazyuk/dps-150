@@ -132,6 +132,48 @@ import XCTest
 
     /// A bridge that lives on a computer has nothing to set up. Never run against a real
     /// standalone bridge: there "wifi" would reconfigure it.
+    /// The secret is the power supply's, not the bridge's: two bridges that know nothing of
+    /// each other hand out the same one for the same unit, and it outlives the connection.
+    func testTheSecretBelongsToTheUnit() async throws {
+        // the vector a standalone bridge is checked against (docs/BRIDGE_API.md)
+        XCTAssertEqual(Pairing.token(serial: "A1B2C3D4E5F6"), "5c85e52a63d50f07d1e52fa161848f6e")
+        XCTAssertNotEqual(Pairing.token(serial: "A1B2C3D4E5F6"), Pairing.token(serial: "A1B2C3D4E5F7"))
+
+        func bridge(serial: String?) -> (BridgeServer, Engine, UserDefaults) {
+            let suite = "dps150.tests.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+            let engine = Engine(defaults: defaults)
+            engine.connect(emulator: FakeDPS150(), serial: serial)
+            return (BridgeServer(engine: engine, defaults: defaults), engine, defaults)
+        }
+        let (a, engineA, defaultsA) = bridge(serial: "A1B2C3D4E5F6")
+        let (b, engineB, _) = bridge(serial: "A1B2C3D4E5F6")
+        let (other, engineOther, _) = bridge(serial: "0000AAAA1111")
+        let (anonymous, engineAnonymous, _) = bridge(serial: nil)
+        defer { [engineA, engineB, engineOther, engineAnonymous].forEach { $0.disconnect() } }
+
+        XCTAssertEqual(a.token, Pairing.token(serial: "A1B2C3D4E5F6"))
+        XCTAssertEqual(a.token, b.token, "one unit, two bridges, one secret")
+        XCTAssertNotEqual(a.token, other.token, "another unit has another")
+        // a device with no serial number leaves the bridge with a secret of its own
+        XCTAssertNotEqual(anonymous.token, a.token)
+        XCTAssertEqual(anonymous.token.isEmpty, false)
+
+        // unplugged, and after a restart of the app, the code already scanned still works
+        engineA.disconnect()
+        XCTAssertEqual(a.token, Pairing.token(serial: "A1B2C3D4E5F6"))
+        XCTAssertEqual(BridgeServer(engine: Engine(defaults: defaultsA), defaults: defaultsA).token,
+                       Pairing.token(serial: "A1B2C3D4E5F6"))
+    }
+
+    func testPortNamesThatAreAndAreNotSerialNumbers() {
+        XCTAssertEqual(usbSerialNumber(fromPortName: "/dev/cu.usbmodemA1B2C3D4E5F61"), "A1B2C3D4E5F6")
+        // named after its place on the bus: a few digits anybody could guess
+        XCTAssertNil(usbSerialNumber(fromPortName: "/dev/cu.usbmodem14201"))
+        XCTAssertNil(usbSerialNumber(fromPortName: "/dev/cu.Bluetooth-Incoming-Port"))
+    }
+
     func testNoWifiSetupOnAComputer() async throws {
         guard server != nil else { return }
         let c = try await client()

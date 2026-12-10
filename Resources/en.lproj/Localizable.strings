@@ -190,3 +190,5 @@
 "Мягкие лимиты (0 — без лимита)" = "Soft limits (0 — no limit)";
 "Выше лимитов не пропустит ни одна команда — ни из этого окна, ни с iPad или iPhone, ни заряд." = "No command gets past the limits — not from this window, not from an iPad or iPhone, not a charge.";
 "Отсканируйте в приложении на iPad или iPhone" = "Scan in the iPad or iPhone app";
+"Код привязан к этому DPS-150: сопряжённое приложение работает с ним через любой мост." = "The code belongs to this DPS-150: a paired app works with it through any bridge.";
+"Подключите DPS-150: до тех пор код действует только для этого моста." = "Connect the DPS-150: until then the code is good for this bridge only.";

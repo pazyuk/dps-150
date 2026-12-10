@@ -614,6 +614,11 @@ struct SettingsView: View {
                 VStack {
                     Image(nsImage: qr).interpolation(.none).resizable().frame(width: 190, height: 190)
                     Text("Отсканируйте в приложении на iPad или iPhone").font(.callout)
+                    Text(m.bridgeStatus.deviceBound
+                         ? "Код привязан к этому DPS-150: сопряжённое приложение работает с ним через любой мост."
+                         : "Подключите DPS-150: до тех пор код действует только для этого моста.")
+                        .font(.caption).foregroundStyle(cDim).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true).frame(width: 190)
                     Text(link).font(.caption2).foregroundStyle(cDim).textSelection(.enabled)
                         .lineLimit(3).frame(width: 190)
                 }
