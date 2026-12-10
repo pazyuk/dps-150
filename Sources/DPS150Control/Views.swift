@@ -650,6 +650,11 @@ struct SettingsView: View {
                 byteStepper("Громкость", \.volume, 0...10, m.setVolume)
             }
             .disabled(!m.connected)
+            Section("Кнопки прибора") {
+                Toggle("Не блокировать кнопки и ручку прибора", isOn: $m.panelFree)
+                Text("Прибор блокирует панель, пока приложение держит с ним связь. С этой настройкой связь открывается только на время обмена: кнопки и ручка работают, замок на экране прибора мигает, а показания приходят раз в две секунды вместо двух раз в секунду. На время заряда панель блокируется в любом случае.")
+                    .font(.callout).foregroundStyle(cDim)
+            }
             Section("Приложение") {
                 LabeledContent("Версия", value: Updater.shared.current)
                 if Updater.shared.enabled {

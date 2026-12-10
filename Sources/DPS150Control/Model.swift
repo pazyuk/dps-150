@@ -186,6 +186,10 @@ private func savePanel(_ title: String, _ name: String) -> URL? {
     // bridge mode: the iPad app and other clients on the LAN (docs/BRIDGE_API.md)
     @ObservationIgnored private(set) lazy var bridge = BridgeServer(engine: engine)
     @ObservationIgnored private var bridgeActivity: NSObjectProtocol?
+    /// The device's own buttons and knob stay usable while the app is connected, see Engine.panelFree.
+    var panelFree = UserDefaults.standard.bool(forKey: "panelFree") {
+        didSet { engine.panelFree = panelFree }
+    }
     var bridgeOn = UserDefaults.standard.bool(forKey: "bridge") {
         didSet {
             UserDefaults.standard.set(bridgeOn, forKey: "bridge")

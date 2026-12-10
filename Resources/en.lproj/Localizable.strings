@@ -192,3 +192,6 @@
 "Отсканируйте в приложении на iPad или iPhone" = "Scan in the iPad or iPhone app";
 "Код привязан к этому DPS-150: сопряжённое приложение работает с ним через любой мост." = "The code belongs to this DPS-150: a paired app works with it through any bridge.";
 "Подключите DPS-150: до тех пор код действует только для этого моста." = "Connect the DPS-150: until then the code is good for this bridge only.";
+"Кнопки прибора" = "Device buttons";
+"Не блокировать кнопки и ручку прибора" = "Keep the device's buttons and knob unlocked";
+"Прибор блокирует панель, пока приложение держит с ним связь. С этой настройкой связь открывается только на время обмена: кнопки и ручка работают, замок на экране прибора мигает, а показания приходят раз в две секунды вместо двух раз в секунду. На время заряда панель блокируется в любом случае." = "The device locks its panel while the app holds a session with it. With this setting the session is opened only for each exchange: the buttons and the knob work, the lock on the device's screen blinks, and the readings arrive every two seconds instead of twice a second. During a charge the panel is locked regardless.";

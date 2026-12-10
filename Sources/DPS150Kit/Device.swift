@@ -44,7 +44,7 @@ public final class Device {
     public var lastRx: Double { st.withLock { $0.lastRx } }
     private var stopped: Bool { st.withLock { $0.stopped } }
 
-    public convenience init(port: String, onFrame: @escaping (Frame) -> Void,
+    public convenience init(port: String, panelFree: Bool = false, onFrame: @escaping (Frame) -> Void,
                             onError: @escaping (String) -> Void) throws {
         let fd = open(port, O_RDWR | O_NOCTTY | O_NONBLOCK)
         guard fd >= 0 else { throw SerialError(errorDescription: errnoText()) }
@@ -62,11 +62,12 @@ public final class Device {
             throw SerialError(errorDescription: msg)
         }
         tcflush(fd, TCIOFLUSH)
-        self.init(fd: fd, onFrame: onFrame, onError: onError)
+        self.init(fd: fd, panelFree: panelFree, onFrame: onFrame, onError: onError)
     }
 
     /// An already open descriptor (the emulator socket). Device takes ownership and closes it.
-    public init(fd: Int32, onFrame: @escaping (Frame) -> Void, onError: @escaping (String) -> Void) {
+    public init(fd: Int32, panelFree: Bool = false, onFrame: @escaping (Frame) -> Void,
+                onError: @escaping (String) -> Void) {
         // For a socket this is what VTIME is for a tty: read() releases the thread every 100 ms (EAGAIN).
         // On a tty the call fails harmlessly with ENOTSOCK.
         var tv = timeval(tv_sec: 0, tv_usec: 100_000)
@@ -74,16 +75,18 @@ public final class Device {
         self.fd = fd
         self.onFrame = onFrame
         self.onError = onError
+        pulseFlag.withLock { $0 = panelFree }
 
         DispatchQueue.global().async(group: reader) { [self] in readLoop() }
         // An open session locks the device's screen, buttons and knob. Without one the device
         // does not answer at all (tried with DPS_NO_SESSION=1 on 2026-12-11: "no data from
         // device"), so the session cannot simply be left out.
         //
-        // Experiment, DPS_SESSION_PULSE=1: open the session only around each exchange and close
-        // it again, so that the front panel is the user's for most of every two seconds. To be
-        // tried on a real unit: whether it answers, whether the panel works in the gaps, and
-        // whether it minds the session opening and closing all day.
+        // With `panelFree` the session is opened only around each exchange and closed again,
+        // so the front panel is the user's for most of every two seconds. Tried on a real unit
+        // on 2026-12-11: it answers, the buttons and the knob work, and the lock on its screen
+        // blinks with every exchange. The price is the readings: the device sends its 2 Hz
+        // telemetry only into an open session, so they arrive with the dump, every two seconds.
         if pulse {
             exchange([frameBaud()] + [Reg.modelName, Reg.hardwareVersion, Reg.firmwareVersion, Reg.all].map(frameGet))
         } else {
@@ -94,7 +97,22 @@ public final class Device {
         }
     }
 
-    private let pulse = ProcessInfo.processInfo.environment["DPS_SESSION_PULSE"] != nil
+    private let pulseFlag = OSAllocatedUnfairLock(initialState: false)
+    private var pulse: Bool { pulseFlag.withLock { $0 } }
+
+    /// Switches between a standing session (the panel locked, telemetry at 2 Hz) and a session
+    /// per exchange (the panel free), on a device that is already open.
+    public func setPanelFree(_ on: Bool) {
+        let changed = pulseFlag.withLock { free -> Bool in
+            defer { free = on }
+            return free != on
+        }
+        guard changed else { return }
+        // What is in force until now is the other kind: close the standing session, or open
+        // one. Queued behind whatever is still to be sent, so no exchange is cut in half.
+        send(frameSession(!on))
+        if !on { send(frameGet(Reg.all)) }
+    }
 
     /// Frames that belong together. Pulsing, they get a session of their own, held open for a
     /// quarter of a second after the last one so that the answers arrive before it closes.

@@ -102,6 +102,7 @@ public final class Engine {
         charger.onFinished = { [unowned self] msg, ok in
             if let activity { ProcessInfo.processInfo.endActivity(activity) }
             activity = nil
+            dev?.setPanelFree(storedPanelFree)   // the charge held the session open, see startCharge
             emit(.chargeFinished(msg, ok: ok, byUser: userStop))
         }
         timer.schedule(deadline: .now() + 2, repeating: 2)
@@ -141,7 +142,7 @@ public final class Engine {
         try q.sync {
             close()
             let cb = callbacks()
-            dev = try Device(port: port, onFrame: cb.frame, onError: cb.error)
+            dev = try Device(port: port, panelFree: storedPanelFree, onFrame: cb.frame, onError: cb.error)
             serial = usbSerialNumber(ofPort: port)
             emit(.opened(demo: false))
         }
@@ -155,7 +156,7 @@ public final class Engine {
             let cb = callbacks()
             fake = emulator
             self.serial = serial
-            dev = Device(fd: emulator.clientFD, onFrame: cb.frame, onError: cb.error)
+            dev = Device(fd: emulator.clientFD, panelFree: storedPanelFree, onFrame: cb.frame, onError: cb.error)
             emit(.opened(demo: true))
         }
     }
@@ -209,6 +210,26 @@ public final class Engine {
     }
 
     // ---- soft limits ---------------------------------------------------------
+
+    /// Leave the device's own buttons and knob working: the session with it is opened only
+    /// around each exchange instead of being held (see `Device`). The readings then come every
+    /// two seconds instead of twice a second, and the lock on the device's screen blinks.
+    /// A charge holds the session open regardless — its automatic stop needs every reading —
+    /// and gives the panel back when it ends.
+    public var panelFree: Bool {
+        get { q.sync { storedPanelFree } }
+        set {
+            q.sync {
+                storedPanelFree = newValue
+                dev?.setPanelFree(newValue && !charger.active)
+            }
+        }
+    }
+
+    private var storedPanelFree: Bool {
+        get { defaults.bool(forKey: "panelFree") }
+        set { defaults.set(newValue, forKey: "panelFree") }
+    }
 
     public var limits: Limits {
         get { q.sync { storedLimits } }
@@ -358,6 +379,9 @@ public final class Engine {
                 }
                 protBackup = backup
             }
+            // The auto-stop watches every reading, and those come twice a second only into a
+            // standing session: for the length of the charge the panel is locked whatever the setting.
+            dev.setPanelFree(false)
             // The auto-stop is in software: keep the system from putting the Mac or the app (App Nap) to sleep.
             activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Заряд АКБ")

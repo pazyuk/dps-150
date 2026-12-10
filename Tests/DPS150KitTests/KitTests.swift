@@ -175,6 +175,28 @@ final class KitTests: XCTestCase {
         XCTAssertFalse(e.isConnected)
     }
 
+    /// With the panel left to the user the session is opened only around each exchange; the
+    /// device must still be read, obey commands, and take an emergency stop.
+    func testPanelFreeStillReadsAndCommands() throws {
+        let (e, fake, defaults) = makeEngine()
+        waitUntil(2, "dump") { e.snapshot.presets.count == 6 }
+        // switched over while connected…
+        e.panelFree = true
+        XCTAssertTrue(defaults.bool(forKey: "panelFree"))
+        try e.set(v: 3.3, i: 0.2)
+        try e.setOutput(true)
+        waitUntil(3, "output on, panel free") { fake.outputOn && e.snapshot.setVoltage == Double(Float(3.3)) }
+        e.estop()
+        waitUntil(3, "estop, panel free") { !fake.outputOn }
+        // …and from the start of a connection
+        e.disconnect()
+        e.connect(emulator: FakeDPS150())
+        waitUntil(3, "dump, panel free from the start") { e.snapshot.presets.count == 6 }
+        e.panelFree = false
+        try e.set(v: 5)
+        waitUntil(3, "back to a standing session") { e.snapshot.setVoltage == Double(Float(5)) }
+    }
+
     func testEngineChargeBusyAndEstop() throws {
         let (e, fake, defaults) = makeEngine(speedup: 1500)
         var finished: [(String, Bool)] = []
