@@ -138,6 +138,7 @@ struct RootView: View {
         // While there is no link, ask every few seconds why; the task restarts when the
         // bridge on the screen or the link changes, and a link clears the reason.
         .task(id: "\(app.current) \(offline)") {
+            app.forgetLinkError()   // whatever was shown belonged to the bridge or the attempt before
             while !Task.isCancelled {
                 await app.probeLink()
                 if !offline { return }

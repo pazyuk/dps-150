@@ -121,24 +121,33 @@ enum Keychain {
         if !bridges.indices.contains(current) { current = 0 }
     }
 
+    func forgetLinkError() { linkError = nil }
+
     /// One plain connection to the bridge on the screen, to learn why the client cannot make its own.
     func probeLink() async {
         guard client.link != .online, let a = address, let url = a.wsURL else {
             linkError = nil
             return
         }
-        let ws = URLSession.shared.webSocketTask(with: url)
+        // Five seconds, not the default sixty: a bridge on the same network answers at once, and
+        // a minute of waiting leaves the reason of the previous attempt on the screen.
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 5
+        let ws = URLSession.shared.webSocketTask(with: request)
         ws.resume()
         defer { ws.cancel(with: .goingAway, reason: nil) }
+        var why: String?
         do {
             // a hello without a token: the bridge answers it with a welcome, as a viewer
             try await ws.send(.string(#"{"t":"hello","client":"probe"}"#))
-            _ = try await ws.receive()
-            linkError = nil   // the bridge answers: the client's next attempt gets through
+            _ = try await ws.receive()   // the bridge answers: the client's next attempt gets through
         } catch {
             let e = error as NSError
-            linkError = "\(a.host):\(a.port) — \(e.localizedDescription) (\(e.domain) \(e.code))"
+            why = "\(a.host):\(a.port) — \(e.localizedDescription) (\(e.domain) \(e.code))"
         }
+        // The user may have switched bridges while this one was being asked: what was learnt
+        // is about another bridge then, and saying it under this one would mislead.
+        if address == a { linkError = why }
     }
 
     private static func newClient() -> BridgeClient {
