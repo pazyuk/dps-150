@@ -20,7 +20,11 @@ targets:
         product: DPSBridgeKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ge.dps150.remote
+        # The same identifier as the Mac app, on purpose: the two are one app
+        # in App Store Connect, with a macOS and an iOS platform, and that is
+        # what makes them one. Until 2026-12-10 this was ge.dps150.remote;
+        # nothing had been uploaded under it.
+        PRODUCT_BUNDLE_IDENTIFIER: ge.dps150.control
         PRODUCT_NAME: DPS-150 Remote
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
