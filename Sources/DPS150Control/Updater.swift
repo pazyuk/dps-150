@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Updates from GitHub Releases: a check on launch and on demand, a sheet with
 // the release notes, download and install.
-// Enabled only if Info.plist has DPSUpdateRepo ("owner/repository") —
-// build_app.sh writes it into the regular build; the App Store build and
-// `swift run` have no such key (the App Store does the updating there).
+// Enabled only if Info.plist has a non-empty DPSUpdateRepo ("owner/repository") —
+// project.yml sets it for the regular build; in the App Store build it is empty
+// (the App Store does the updating there) and `swift run` has no such key.
 // Installing works only when the app is signed with a certificate that has a Team ID:
 // the downloaded build must satisfy the designated requirement of the current one (the same
 // identifier and the same team). Ad-hoc builds have nothing to check against — for those
@@ -29,7 +29,7 @@ struct Release: Decodable {
 @Observable final class Updater {
     static let shared = Updater()
 
-    let repo = Bundle.main.object(forInfoDictionaryKey: "DPSUpdateRepo") as? String
+    let repo = (Bundle.main.object(forInfoDictionaryKey: "DPSUpdateRepo") as? String).flatMap { $0.isEmpty ? nil : $0 }
     let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     var available: Release?
     var installing = false

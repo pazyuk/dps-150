@@ -4,3 +4,10 @@ dist/
 # local notes
 CLAUDE.md
 docs/RELEASING.md
+build/
+build-*/
+*.xcodeproj
+App/Info.plist
+.swiftpm/
+DerivedData/
+xcuserdata/
