@@ -109,18 +109,13 @@ struct RootView: View {
                     Text(why).font(compact ? .caption2 : .caption).foregroundStyle(.white)
                         .lineLimit(compact ? 2 : 3).textSelection(.enabled)
                 }
-                Menu {
-                    Picker(L("Мост"), selection: Bindable(app).current) {
-                        ForEach(Array(app.clients.enumerated()), id: \.offset) { i, b in Text(app.name(i) + " · " + Self.summary(b)).tag(i) }
-                    }
-                    Button { app.adding = true } label: { Label("Добавить мост", systemImage: "plus") }
-                } label: {
-                    Label(app.name(app.current) + (!offline && c.role == "view" ? " · " + L("только просмотр") : ""),
-                          systemImage: "chevron.up.chevron.down")
-                        .font(compact ? .caption : .callout).lineLimit(1).frame(minHeight: compact ? 20 : 28)
+                // Which bridge, and adding one, live in Settings: here only what changes what
+                // the screen can do. A phone shows the line only when control is refused.
+                if !compact || (!offline && c.role == "view") {
+                    Text(app.name(app.current) + (!offline && c.role == "view" ? " · " + L("только просмотр") : ""))
+                        .font(compact ? .caption : .callout).lineLimit(1)
+                        .foregroundStyle(offline ? .white : cDim)
                 }
-                .tint(offline ? .white : cDim)
-                .accessibilityHint(L("Выбор моста"))
             }
             Spacer()
             Button { settings = true } label: {
@@ -195,6 +190,11 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Мост") {
+                    if app.clients.count > 1 {
+                        Picker(L("Мост"), selection: $app.current) {
+                            ForEach(Array(app.clients.enumerated()), id: \.offset) { i, b in Text(app.name(i) + " · " + RootView.summary(b)).tag(i) }
+                        }
+                    }
                     LabeledContent("Имя") {
                         TextField(app.client.bridgeName.isEmpty ? L("Имя") : app.client.bridgeName,
                                   text: Binding(get: { app.address?.name ?? "" }, set: { app.rename($0) }))
@@ -202,6 +202,7 @@ struct SettingsView: View {
                     }
                     LabeledContent("Адрес", value: app.address.map { "\($0.host):\($0.port)" } ?? "—")
                     LabeledContent("Доступ", value: app.client.role == "control" ? L("управление") : L("только просмотр"))
+                    Button { app.adding = true; dismiss() } label: { Label("Добавить мост", systemImage: "plus") }
                     Button("Забыть мост", role: .destructive) {
                         app.forget()
                         dismiss()
@@ -440,6 +441,9 @@ struct OutputButton: View {
 
     private var on: Bool { app.client.state.output }
 
+    /// Holding the button for its whole bar is the confirmation: a second question after it
+    /// asked the same thing twice. Only a switch-on without a hold (VoiceOver's action) is
+    /// still asked, when the bridge wants it for a high voltage.
     private func turnOn(confirmed: Bool) {
         Task {
             let a = await app.client.output(true, confirm: confirmed)
@@ -465,7 +469,7 @@ struct OutputButton: View {
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .contentShape(RoundedRectangle(cornerRadius: 22))
         .onTapGesture { if on { app.run { await $0.output(false) } } }
-        .onLongPressGesture(minimumDuration: 0.6, perform: { if !on { turnOn(confirmed: false) } },
+        .onLongPressGesture(minimumDuration: 0.6, perform: { if !on { turnOn(confirmed: true) } },
                             onPressingChanged: { pressing = $0 && !on })
         .confirmationDialog(L("Включить выход при %@ В?", fmt(app.client.state.vset, 2)), isPresented: $confirm,
                             titleVisibility: .visible) {
