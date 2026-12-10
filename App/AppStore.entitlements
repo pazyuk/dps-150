@@ -13,5 +13,12 @@
 	<!-- bridge mode: the app listens for the iPad/iPhone app -->
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<!-- bridge mode again. Accepting connections should need only the entitlement above, and
+	     with only that one the store build listened and answered this Mac itself, while a
+	     connection from a phone on the network got no answer at all (2026-12-11, macOS 27.3;
+	     the GitHub build, not sandboxed, served the same phone). Outgoing is the other half
+	     of the pair Xcode offers, and the update check does not use it: the store build has none. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>
