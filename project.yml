@@ -63,11 +63,16 @@ targets:
         DPSUpdateRepo: $(DPS_UPDATE_REPO)
     settings:
       base:
-        # The identifier the app is registered under in App Store Connect, and
-        # the one release 1.0.0 was signed with — the old workflow took it from
-        # the repository variable BUNDLE_ID rather than from the script's
-        # default, ge.dps150.control. It must not change: a copy already
-        # installed accepts an update only if it is signed as this same app.
+        # One identifier for every build: the Mac App Store's, the GitHub
+        # one's and the iOS app's (ios/project.yml). It is the one the app is
+        # registered under in App Store Connect, which cannot be changed.
+        #
+        # The GitHub build of 1.0.0 went out as ge.dps150.control — the old
+        # script's default, which the store build overrode from a repository
+        # variable. So a 1.0.0 copy does not accept this build as its update
+        # ("the update's signature does not match") and has to be replaced by
+        # hand once; from 1.0.1 on, updates install themselves. That was the
+        # price of having one name, paid once.
         PRODUCT_BUNDLE_IDENTIFIER: dps150.control
         # The name users see, and the name of the .app and its executable —
         # unchanged, because the updater in builds already installed replaces
