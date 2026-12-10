@@ -87,8 +87,11 @@ struct RootView: View {
     /// Link status on the left; the emergency STOP always in the same corner, on every screen.
     private var header: some View {
         let offline = c.link != .online
-        return HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
+        // On a phone the header is a strip, not a panel: one line of status, the bridge under
+        // it in small type, and controls no taller than a finger needs — the screen below is
+        // what the app is for.
+        return HStack(spacing: compact ? 8 : 16) {
+            VStack(alignment: .leading, spacing: compact ? 0 : 2) {
                 Group {
                     if offline {
                         Text("НЕТ СВЯЗИ С МОСТОМ")
@@ -98,12 +101,13 @@ struct RootView: View {
                         Text("● \(c.state.model ?? "DPS-150") \(c.state.fw ?? "")")
                     }
                 }
-                .font(compact ? .headline : .title2.bold())
-                .lineLimit(2).minimumScaleFactor(0.7)
+                .font(compact ? .subheadline.bold() : .title2.bold())
+                .lineLimit(compact ? 1 : 2).minimumScaleFactor(0.6)
                 .foregroundStyle(offline ? .white : c.state.connected ? cOK : cV)
                 if offline, let why = app.linkError {
                     // the system's own words for why: selectable, to be copied into a report
-                    Text(why).font(.caption).foregroundStyle(.white).lineLimit(3).textSelection(.enabled)
+                    Text(why).font(compact ? .caption2 : .caption).foregroundStyle(.white)
+                        .lineLimit(compact ? 2 : 3).textSelection(.enabled)
                 }
                 Menu {
                     Picker(L("Мост"), selection: Bindable(app).current) {
@@ -113,27 +117,28 @@ struct RootView: View {
                 } label: {
                     Label(app.name(app.current) + (!offline && c.role == "view" ? " · " + L("только просмотр") : ""),
                           systemImage: "chevron.up.chevron.down")
-                        .font(.callout).frame(minHeight: 28)
+                        .font(compact ? .caption : .callout).lineLimit(1).frame(minHeight: compact ? 20 : 28)
                 }
                 .tint(offline ? .white : cDim)
                 .accessibilityHint(L("Выбор моста"))
             }
             Spacer()
             Button { settings = true } label: {
-                Image(systemName: "gearshape.fill").font(compact ? .title2 : .title)
-                    .frame(width: compact ? 48 : 64, height: compact ? 48 : 64)
+                Image(systemName: "gearshape.fill").font(compact ? .title3 : .title)
+                    .frame(width: compact ? 36 : 64, height: compact ? 44 : 64)
             }
             .tint(offline ? .white : cDim)
             .accessibilityLabel(L("Настройки"))
             Button { app.run { await $0.estop() } } label: {
-                Text("СТОП").font(.system(size: compact ? 24 : 32, weight: .heavy)).foregroundStyle(.white)
-                    .frame(width: compact ? 104 : 150, height: compact ? 60 : 88)
-                    .background(cStop, in: RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white, lineWidth: 3))
+                // 44 pt is the smallest height a finger hits reliably; STOP does not go below it.
+                Text("СТОП").font(.system(size: compact ? 19 : 32, weight: .heavy)).foregroundStyle(.white)
+                    .frame(width: compact ? 82 : 150, height: compact ? 44 : 88)
+                    .background(cStop, in: RoundedRectangle(cornerRadius: compact ? 12 : 18))
+                    .overlay(RoundedRectangle(cornerRadius: compact ? 12 : 18).stroke(.white, lineWidth: compact ? 2 : 3))
             }
             .accessibilityHint(L("Аварийно выключает выход"))
         }
-        .padding(.horizontal, compact ? 12 : 20).padding(.vertical, compact ? 6 : 10)
+        .padding(.horizontal, compact ? 12 : 20).padding(.vertical, compact ? 3 : 10)
         .background(offline ? cBad : Color.black)
         // While there is no link, ask every few seconds why; the task restarts when the
         // bridge on the screen or the link changes, and a link clears the reason.
@@ -445,7 +450,7 @@ struct OutputButton: View {
     var body: some View {
         VStack(spacing: 4) {
             Text(on ? "ВЫХОД ВКЛ" : "ВЫХОД ВЫКЛ").font(.system(size: compact ? 26 : 34, weight: .heavy))
-            Text(on ? "нажмите, чтобы выключить" : "удерживайте, чтобы включить").font(compact ? .subheadline : .title3)
+            Text(on ? "нажмите" : "удерживайте").font(compact ? .subheadline : .title3)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, minHeight: short ? 60 : compact ? 80 : 116)
