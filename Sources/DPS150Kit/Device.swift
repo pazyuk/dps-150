@@ -76,12 +76,34 @@ public final class Device {
         self.onError = onError
 
         DispatchQueue.global().async(group: reader) { [self] in readLoop() }
-        // Experiment: an open session locks the device's screen and buttons. DPS_NO_SESSION=1
-        // skips it to see whether the device still answers GET/SET (then only the 2 s poll updates).
-        if ProcessInfo.processInfo.environment["DPS_NO_SESSION"] == nil { send(frameSession(true)) }
-        send(frameBaud())
-        for reg in [Reg.modelName, Reg.hardwareVersion, Reg.firmwareVersion] { send(frameGet(reg)) }
-        refresh()
+        // An open session locks the device's screen, buttons and knob. Without one the device
+        // does not answer at all (tried with DPS_NO_SESSION=1 on 2026-12-11: "no data from
+        // device"), so the session cannot simply be left out.
+        //
+        // Experiment, DPS_SESSION_PULSE=1: open the session only around each exchange and close
+        // it again, so that the front panel is the user's for most of every two seconds. To be
+        // tried on a real unit: whether it answers, whether the panel works in the gaps, and
+        // whether it minds the session opening and closing all day.
+        if pulse {
+            exchange([frameBaud()] + [Reg.modelName, Reg.hardwareVersion, Reg.firmwareVersion, Reg.all].map(frameGet))
+        } else {
+            send(frameSession(true))
+            send(frameBaud())
+            for reg in [Reg.modelName, Reg.hardwareVersion, Reg.firmwareVersion] { send(frameGet(reg)) }
+            refresh()
+        }
+    }
+
+    private let pulse = ProcessInfo.processInfo.environment["DPS_SESSION_PULSE"] != nil
+
+    /// Frames that belong together. Pulsing, they get a session of their own, held open for a
+    /// quarter of a second after the last one so that the answers arrive before it closes.
+    private func exchange(_ frames: [[UInt8]]) {
+        guard pulse else { return frames.forEach(send) }
+        send(frameSession(true))
+        frames.forEach(send)
+        txq.async { Thread.sleep(forTimeInterval: 0.25) }
+        send(frameSession(false))
     }
 
     /// Waits until everything queued has been sent (including "output off"),
@@ -145,16 +167,16 @@ public final class Device {
     /// through the queue, in case the device missed a frame that came inside the 50 ms gap.
     public func estop() {
         st.withLock { $0.txGen += 1 }
-        let f = frameSet(Reg.outputEnable, byte: 0)
+        let f = (pulse ? frameSession(true) : []) + frameSet(Reg.outputEnable, byte: 0)   // no session, no answer
         if !stopped { _ = write(fd, f, f.count) }
         setOutput(false)
     }
 
-    public func refresh() { send(frameGet(Reg.all)) }
+    public func refresh() { exchange([frameGet(Reg.all)]) }
 
     /// Writes a register and immediately requests a dump, as the vendor software does.
-    public func set(_ reg: UInt8, _ value: Double) { send(frameSet(reg, float: value)); refresh() }
-    public func set(_ reg: UInt8, byte: UInt8) { send(frameSet(reg, byte: byte)); refresh() }
+    public func set(_ reg: UInt8, _ value: Double) { exchange([frameSet(reg, float: value), frameGet(Reg.all)]) }
+    public func set(_ reg: UInt8, byte: UInt8) { exchange([frameSet(reg, byte: byte), frameGet(Reg.all)]) }
 
     public func setVoltage(_ v: Double) { set(Reg.voltageSet, v) }
     public func setCurrent(_ a: Double) { set(Reg.currentSet, a) }
@@ -164,8 +186,6 @@ public final class Device {
     /// n = 1...6
     public func setPreset(_ n: Int, v: Double, a: Double) {
         let reg = Reg.groupBase + UInt8((n - 1) * 2)
-        send(frameSet(reg, float: v))
-        send(frameSet(reg + 1, float: a))
-        refresh()
+        exchange([frameSet(reg, float: v), frameSet(reg + 1, float: a), frameGet(Reg.all)])
     }
 }
